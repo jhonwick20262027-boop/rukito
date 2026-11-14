@@ -311,6 +311,10 @@ data: {}</code></pre>
           <li>Suscripciones SSE con botón de detener; la petición va por <code>fetch</code> porque <code>EventSource</code> no admite <code>POST</code>.</li>
           <li>Errores con <code>locations</code>/<code>path</code>, estado HTTP, tiempo y cuerpo JSON.</li>
         </ul>
+        <figure class="doc-figure">
+          <img src="../assets/img/screens/graphql-explorer.png" alt="Explorador GraphQL con el árbol de tipos, la operación, la pestaña de cabeceras con Bearer y la respuesta del servidor" width="1534" height="732" loading="lazy" decoding="async">
+          <figcaption>Explorador GraphQL del demo: esquema, operación, cabeceras con <code>Bearer</code> y respuesta <code>200 OK</code>.</figcaption>
+        </figure>
         <p>La introspección que carga el esquema también es una operación: necesita el
         <code>Authorization: Bearer</code> en la pestaña <strong>Cabeceras</strong>. La
         guía <a href="jwt-explorer.html">JWT en el explorer</a> explica cómo

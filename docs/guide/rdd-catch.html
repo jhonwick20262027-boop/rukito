@@ -258,6 +258,10 @@ catch::init(config, std::sync::Arc::new(store))?;</code></pre>
         UI es una app Vue 3 + TypeScript estricto + Tailwind + shadcn-vue + Lucide
         con el tema «oxide forge», compilada a un único HTML embebido, sin CDN ni
         <code>eval</code>.</p>
+        <figure class="doc-figure">
+          <img src="../assets/img/screens/catch-dashboard.png" alt="Dashboard de rdd-catch con totales de eventos, incidencias, usuarios y errores, serie temporal y distribución por nivel" width="1534" height="589" loading="lazy" decoding="async">
+          <figcaption>Resumen del dashboard: eventos, incidencias, usuarios, errores, serie por intervalo y distribución por nivel.</figcaption>
+        </figure>
         <table>
           <tr><th>Método y ruta</th><th>Respuesta</th></tr>
           <tr><td><code>GET /rdd-catch</code></td><td>HTML del dashboard; el Bearer que se pega en el panel de conexión vive en <code>sessionStorage</code></td></tr>
@@ -332,6 +336,12 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:3000/rdd-catch | head -n 1  
 curl -s -X POST -H "Authorization: Bearer $TOKEN" localhost:3000/catch-demo/fail # 500
 curl -s -H "Authorization: Bearer $TOKEN" localhost:3000/rdd-catch/api/issues    # 1 incidencia
 curl -s -H "Authorization: Bearer $TOKEN" "localhost:3000/rdd-catch/api/overview?range=24h"</code></pre>
+        <p>Con <code>--openapi</code> el mismo demo publica el explorador de la API
+        en <code>/api-docs</code>, con las rutas del todo-app y sus esquemas:</p>
+        <figure class="doc-figure">
+          <img src="../assets/img/screens/openapi-explorer.png" alt="Explorador OpenAPI del demo con la lista de operaciones del todo-app y el detalle de GET /" width="1534" height="594" loading="lazy" decoding="async">
+          <figcaption>Explorador OpenAPI del demo (<code>--openapi</code>): operaciones documentadas, detalle de la ruta y respuestas.</figcaption>
+        </figure>
         <p>Sin Bearer el dashboard responde 401; un usuario autenticado sin rol
         Admin recibe 403. <code>POST /catch-demo/fail</code> construye un error, lo
         captura con <code>catch_err</code> y lo devuelve como 500 en Problem

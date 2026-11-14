@@ -520,6 +520,17 @@ tr:last-child td { border-bottom: none; }
 tbody tr { transition: background .15s; }
 tbody tr:hover { background: rgba(255, 255, 255, .02); }
 
+/* Capturas de interfaz */
+.doc-figure { margin: 0 0 24px; }
+.doc-figure img {
+  width: 100%; height: auto; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--surface);
+}
+.doc-figure figcaption {
+  margin-top: 10px; color: var(--faint); font-size: 12.5px;
+  font-family: var(--font-mono); letter-spacing: .02em;
+}
+
 /* Callouts */
 .callout {
   display: flex; gap: 13px; border-radius: var(--radius-sm);

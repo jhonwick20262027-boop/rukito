@@ -4,6 +4,7 @@ members = [
     "crates/rdd",
     "crates/rdd-axum",
     "crates/rdd-bench",
+    "crates/rdd-catch",
     "crates/rdd-cli",
     "crates/rdd-core",
     "crates/rdd-cors",
@@ -39,6 +40,7 @@ doc_markdown = "allow"
 
 [workspace.dependencies]
 rdd-core           = { path = "crates/rdd-core",           version = "0.1.0" }
+rdd-catch          = { path = "crates/rdd-catch",          version = "0.1.0" }
 rdd-macros         = { path = "crates/rdd-macros",         version = "0.1.0" }
 rdd                = { path = "crates/rdd",                version = "0.1.0", package = "rdd-framework" }
 rdd-axum           = { path = "crates/rdd-axum",           version = "0.1.0" }

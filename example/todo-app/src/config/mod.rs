@@ -5,6 +5,7 @@
 //! es el único sitio donde se decide de dónde sale un valor.
 
 pub mod app_config;
+pub mod catch_config;
 pub mod database_config;
 pub mod explorer_config;
 pub mod graphql_config;

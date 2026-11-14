@@ -16,6 +16,11 @@ crates/rdd-openapi/ui/node_modules/
 crates/rdd-openapi/ui/dist/
 crates/rdd-openapi/ui/.vite/
 
+# Dashboard de rdd-catch: dependencias y salida de Vite (el artefacto es src/dashboard.html).
+crates/rdd-catch/ui/node_modules/
+crates/rdd-catch/ui/dist/
+crates/rdd-catch/ui/.vite/
+
 # Configuración de build de esta máquina: wrapper de rustc y target windows-gnu.
 # El repo compila en Linux, macOS y Windows sin configuración local.
 .cargo/config.toml

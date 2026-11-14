@@ -5,6 +5,7 @@
 //! `users`, que es lo único que RA-004 permite importar de otro módulo. Al no
 //! estar dentro de una capa, RA-001 a RA-003 y RA-007 no les aplican (§17).
 
+pub mod catch_breadcrumb;
 pub mod jwt;
 pub mod require_auth;
 pub mod require_mcp;

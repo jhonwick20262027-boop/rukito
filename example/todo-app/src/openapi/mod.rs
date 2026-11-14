@@ -15,7 +15,7 @@ fn array_of(name: &str) -> Value {
     json!({ "type": "array", "items": reference(name) })
 }
 
-pub fn document(upload: bool) -> OpenApi {
+pub fn document(upload: bool, catch: bool) -> OpenApi {
     let builder = OpenApiBuilder::new("todo-app", env!("CARGO_PKG_VERSION"))
         .description(
             "Demo de rdd: TODO con JWT, roles, CORS, rate limit, GraphQL y MCP sobre \
@@ -317,6 +317,26 @@ pub fn document(upload: bool) -> OpenApi {
         builder
     };
 
+    // §26.14: `POST /catch-demo/fail` existe solo con `--catch`. El dashboard no
+    // se documenta: es HTML y su contrato es el de §10.14.
+    let builder = if catch {
+        builder
+            .tag(Tag::new("catch").description("Demostración de captura de errores"))
+            .operation(
+                "post",
+                "/catch-demo/fail",
+                Operation::new("failDemo", "Provoca un fallo capturado")
+                    .tag("catch")
+                    .description(
+                        "Construye un error, lo entrega a `rdd::catch` y responde 500 \
+                         en Problem Details.",
+                    )
+                    .json_response(500, "Fallo capturado por rdd-catch", reference("Problem")),
+            )
+    } else {
+        builder
+    };
+
     builder.build()
 }
 
@@ -326,15 +346,21 @@ mod tests {
 
     #[test]
     fn documenta_las_rutas_del_demo() {
-        let base = document(false);
+        let base = document(false, false);
         base.validate().expect("el documento debe ser válido");
         assert_eq!(base.documented_routes().len(), 10);
 
         // `--upload` añade exactamente las tres rutas de §26.13.
-        let with_upload = document(true);
+        let with_upload = document(true, false);
         with_upload
             .validate()
             .expect("el documento debe ser válido");
         assert_eq!(with_upload.documented_routes().len(), 13);
+
+        // `--catch` añade exactamente el fallo de §26.14, y se acumula.
+        let with_catch = document(false, true);
+        with_catch.validate().expect("el documento debe ser válido");
+        assert_eq!(with_catch.documented_routes().len(), 11);
+        assert_eq!(document(true, true).documented_routes().len(), 14);
     }
 }

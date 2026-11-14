@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Captura de errores en rdd: rdd-catch, dashboard y webhooks</title>
+  <meta name="description" content="Captura errores al estilo Sentry con rdd-catch: DSN, scope, tags, environment y release, stores SQL, memoria y Redis, dashboard en /rdd-catch y webhooks firmados.">
+  <meta name="keywords" content="rdd catch, rdd-catch, Rust errores, Sentry, DSN, dashboard, Redis, SQLite, webhooks, stack trace, breadcrumbs">
+  <meta name="author" content="rdd">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
+  <meta name="theme-color" content="#0d0b08">
+  <link rel="canonical" href="https://jhonwick20262027-boop.github.io/rukito/guide/rdd-catch.html">
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../assets/img/icon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="../assets/img/icon-192.png">
+  <link rel="manifest" href="../site.webmanifest">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="rdd">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:title" content="Captura de errores en rdd: rdd-catch, dashboard y webhooks">
+  <meta property="og:description" content="DSN, scope, tags, stores SQL, memoria y Redis, dashboard en /rdd-catch y webhooks firmados.">
+  <meta property="og:url" content="https://jhonwick20262027-boop.github.io/rukito/guide/rdd-catch.html">
+  <meta property="og:image" content="https://jhonwick20262027-boop.github.io/rukito/assets/img/og-cover.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="rdd: framework REST con dominio claro para Rust">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Captura de errores en rdd: rdd-catch, dashboard y webhooks">
+  <meta name="twitter:description" content="DSN, scope, stores SQL, memoria y Redis, dashboard en /rdd-catch y webhooks firmados.">
+  <meta name="twitter:image" content="https://jhonwick20262027-boop.github.io/rukito/assets/img/og-cover.png">
+  <meta name="twitter:image:alt" content="rdd: framework REST con dominio claro para Rust">
+  <link rel="stylesheet" href="../assets/css/main.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "@id": "https://jhonwick20262027-boop.github.io/rukito/guide/rdd-catch.html#article",
+        "headline": "Captura de errores en rdd: rdd-catch, dashboard y webhooks",
+        "description": "Captura errores al estilo Sentry con rdd-catch: DSN, scope, tags, environment y release, stores SQL, memoria y Redis, dashboard en /rdd-catch y webhooks firmados.",
+        "url": "https://jhonwick20262027-boop.github.io/rukito/guide/rdd-catch.html",
+        "mainEntityOfPage": "https://jhonwick20262027-boop.github.io/rukito/guide/rdd-catch.html",
+        "inLanguage": "es",
+        "proficiencyLevel": "Intermediate",
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://jhonwick20262027-boop.github.io/rukito/#website",
+          "url": "https://jhonwick20262027-boop.github.io/rukito/",
+          "name": "rdd"
+        },
+        "author": {
+          "@type": "Organization",
+          "name": "rdd",
+          "url": "https://jhonwick20262027-boop.github.io/rukito/"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "rdd",
+          "url": "https://jhonwick20262027-boop.github.io/rukito/",
+          "logo": {
+            "@type": "ImageObject",
+            "url": "https://jhonwick20262027-boop.github.io/rukito/assets/img/icon-512.png",
+            "width": 512,
+            "height": 512
+          }
+        },
+        "dateModified": "2026-11-14",
+        "about": [
+          { "@type": "Thing", "name": "Captura de errores" },
+          { "@type": "Thing", "name": "Rust" },
+          { "@type": "Thing", "name": "Observabilidad" }
+        ]
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Inicio", "item": "https://jhonwick20262027-boop.github.io/rukito/" },
+          { "@type": "ListItem", "position": 2, "name": "Captura de errores", "item": "https://jhonwick20262027-boop.github.io/rukito/guide/rdd-catch.html" }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body data-root=".." data-nav="guide">
+  <div id="site-header-root"></div>
+
+  <script src="../assets/js/highlight.js"></script>
+  <script src="../assets/js/site.js"></script>
+
+  <article class="docs-layout">
+    <aside class="sidebar">
+      <div class="sidebar-group">
+        <h4>Secciones</h4>
+        <a href="instalacion.html">Instalación</a>
+        <a href="inicio-rapido.html">Guía rápida</a>
+        <a href="cli.html">CLI</a>
+        <a href="graphql.html">GraphQL</a>
+        <a href="tiempo-real.html">Tiempo real</a>
+        <a href="jwt-explorer.html">JWT en el explorer</a>
+        <a href="static.html">Archivos estáticos</a>
+        <a href="subida-archivos.html">Subida de archivos</a>
+        <a href="rdd-catch.html" class="active">Captura de errores</a>
+      </div>
+    </aside>
+
+    <main class="doc-content">
+      <nav class="breadcrumb">
+        <a href="../index.html">Inicio</a><span class="sep">/</span><span class="here">Captura de errores</span>
+      </nav>
+
+      <h1>Captura de errores en rdd</h1>
+      <p>Capturar errores es una <strong>dependencia transversal</strong>: la app
+      llama a <code>rdd::catch(&amp;err)</code> donde ya conoce el <code>Error</code>,
+      el framework añade un gancho de pánicos y el dashboard lee del mismo store.
+      <code>rdd-catch</code> replica la funcionalidad esencial de Sentry —DSN,
+      <code>scope</code>, <code>tags</code>, <code>environment</code>,
+      <code>release</code>, breadcrumbs y stack trace— con un modelo y una ingesta
+      propios: no habla el protocolo Envelope ni necesita el SDK o el servidor de
+      Sentry. El crate es neutral; el montaje en <code>/rdd-catch</code> lo aporta
+      <code>rdd-axum</code> con la feature <code>catch</code>.</p>
+
+      <section class="section">
+        <h2>Activar las features</h2>
+        <p>La fachada declara <code>catch</code> para el hub y el montaje,
+        <code>catch-redis</code> para el store Redis y <code>catch-webhook</code>
+        para los avisos de salida. Son independientes de los middlewares: nada se
+        registra en <code>run_main</code>.</p>
+        <pre data-lang="toml"><code>rdd = { package = "rdd-framework", version = "0.1", features = ["catch", "catch-redis", "catch-webhook"] }</code></pre>
+        <p>El hub se inicializa <strong>antes</strong> de abrir el socket, con el
+        store ya elegido. Un DSN mal formado, una conexión Redis rechazada o una
+        tabla ausente fallan el arranque en lugar de aparecer en la primera
+        captura:</p>
+        <pre data-lang="rust"><code>use std::sync::Arc;
+
+use rdd::catch::{self, CatchConfig, CatchHttp, CatchHttpConfig, SqlCatchStore};
+use rdd::{App, AxumPlatform, Error};
+
+let store = Arc::new(SqlCatchStore::new(Arc::clone(&adapter)).max_events(10_000));
+store.settings().await.map_err(|err| {
+    Error::internal(anyhow::anyhow!("falta migrations/0004_catch.sql ({err})"))
+})?;
+
+catch::init(CatchConfig::from_env()?, Arc::clone(&store))?;
+catch::install_panic_hook();
+
+let dashboard = CatchHttp::new(store, CatchHttpConfig::new()
+    .authorize(require_admin));
+
+App::new()
+    .adapter(adapter)
+    .run_on(AxumPlatform::new().catch(dashboard), "0.0.0.0:3000")
+    .await</code></pre>
+        <ul>
+          <li>El store SQL comparte el <strong>mismo adaptador</strong> que la app: SQLite, PostgreSQL o cualquier motor de §12, sin cambiar el crate ni recompilar.</li>
+          <li>La migración se aplica con <code>rdd migrate</code>; el framework nunca crea tablas al arrancar.</li>
+          <li>Sin DSN, el propio proceso escribe en el store local. Con DSN, el transporte HTTP envía a <code>POST {base}/api/{project_id}/store</code>.</li>
+        </ul>
+      </section>
+
+      <section class="section">
+        <h2>Capturar un error</h2>
+        <p>Rust no tiene excepciones: la captura es explícita y el operador
+        <code>?</code> no captura nada por su cuenta. Se llama donde el error se
+        conoce antes de devolverlo:</p>
+        <pre data-lang="rust"><code>use rdd::prelude::*;
+
+#[post("/tasks", status = 201)]
+async fn create(svc: TaskService, body: Json&lt;NewTask&gt;) -&gt; Result&lt;Json&lt;Task&gt;&gt; {
+    match svc.create(body.into_inner()).await {
+        Ok(task) =&gt; Ok(Json(task)),
+        Err(err) =&gt; {
+            rdd::catch(&amp;err);          // el tipo concreto conserva la huella
+            Err(err)
+        }
+    }
+}</code></pre>
+        <ul>
+          <li><code>rdd::catch(&amp;err)</code> y <code>rdd::catch::catch(&amp;err)</code> son la misma función: la fachada la reexporta en la raíz.</li>
+          <li><code>capture</code> es genérica sobre el tipo concreto del error porque la huella depende de su nombre; capturar un <code>&amp;dyn Error</code> borraría el tipo y todos los fallos caerían en la misma incidencia.</li>
+          <li>Un <code>anyhow::Error</code> no implementa <code>std::error::Error</code>: se captura con <code>catch_err(&amp;err)</code>, que usa <code>"Error"</code> como tipo.</li>
+          <li><code>capture_message(Level::Warning, "texto")</code> registra un aviso sin excepción.</li>
+          <li><code>install_panic_hook()</code> encadena el gancho anterior y captura el pánico como evento <code>Fatal</code> con su stack; instalarlo dos veces no duplica eventos.</li>
+        </ul>
+        <p><strong>No bloquea ni tumba la petición.</strong> El evento se construye con
+        <code>Backtrace::force_capture</code> y se entrega al transporte en una tarea
+        de Tokio; <code>catch</code> devuelve el <code>EventId</code> sin esperar la
+        red ni el store. Un fallo del transporte o del webhook se registra con
+        <code>tracing</code> y nunca se propaga. Sin <code>init</code>, las funciones
+        globales son un no-op que devuelve <code>EventId::nil()</code>.</p>
+      </section>
+
+      <section class="section">
+        <h2>Scope, tags y breadcrumbs</h2>
+        <p>El <code>Scope</code> acumula usuario, tags, <code>extra</code>, petición y
+        breadcrumbs. Vive en un <code>task_local</code>, así que dos peticiones
+        concurrentes no comparten valores. Los tags se combinan
+        <strong>evento &gt; scope &gt; configuración</strong>:</p>
+        <pre data-lang="rust"><code>use rdd::catch::{in_scope, scope, Breadcrumb, Level};
+
+rdd::catch::in_scope(async move {
+    scope(|scope| {
+        scope.set_user(user_id, Some(email));
+        scope.set_tag("plan", "pro");
+        scope.add_breadcrumb(
+            Breadcrumb::new("http", format!("{method} {path}")).level(Level::Info),
+        );
+    });
+    next(req).await
+}).await</code></pre>
+        <p>El scope debe envolver el resto de la cadena con <code>in_scope</code>:
+        abrirlo solo durante la inserción dejaría al handler fuera de él. El anillo
+        de breadcrumbs está acotado por <code>max_breadcrumbs</code> (32 por
+        defecto). <code>environment</code>, <code>release</code> y
+        <code>server_name</code> viajan en todos los eventos; las cabeceras
+        <code>authorization</code>, <code>cookie</code>, <code>set-cookie</code> y
+        <code>x-api-key</code> se redactan antes de guardarse.</p>
+      </section>
+
+      <section class="section">
+        <h2>DSN y stores</h2>
+        <p><code>Dsn::parse</code> acepta
+        <code>https://&lt;public_key&gt;@&lt;host&gt;[:puerto]/&lt;ruta&gt;/&lt;project_id&gt;</code>;
+        <code>http://</code> solo se admite para un host local. <code>Debug</code> y
+        <code>Display</code> redactan la clave. Con DSN, cada evento se envía con
+        <code>x-rdd-catch-auth: RddCatch key=&lt;public_key&gt;</code>; la clave se
+        compara con el proyecto en tiempo constante. Sin DSN, el transporte local
+        escribe en el store del proceso.</p>
+        <table>
+          <tr><th>Store</th><th>Persistencia</th><th>Cuándo usarlo</th></tr>
+          <tr><td><code>SqlCatchStore</code></td><td>El motor del <code>DbAdapter</code>: SQLite, PostgreSQL y los de §12</td><td>Por defecto; comparte base con la app y sobrevive a un reinicio</td></tr>
+          <tr><td><code>MemoryCatchStore</code></td><td>Sin persistencia, tope de eventos</td><td>Tests y procesos efímeros</td></tr>
+          <tr><td><code>RedisCatchStore</code> (feature <code>redis</code>)</td><td>ZSET <code>rddcatch:events</code> y HASH <code>rddcatch:settings</code></td><td>Varios procesos o instancias leen el mismo dashboard</td></tr>
+        </table>
+        <pre data-lang="rust"><code>use rdd::catch::{RedisCatchStore, RedisClient};
+
+let client = RedisClient::connect("redis://:clave@127.0.0.1:6379/0")?;
+let store = RedisCatchStore::new(client)?;
+store.ping().await?;   // una instancia caída se descubre al arrancar
+
+catch::init(config, std::sync::Arc::new(store))?;</code></pre>
+        <p>El cliente Redis habla RESP2 sobre TCP, con <code>AUTH</code> y
+        <code>SELECT</code> opcionales, y reintenta una vez por operación si la
+        conexión cae. No hay clúster, Sentinel ni <code>rediss://</code>. El DDL
+        del store SQL es el de <code>SqlCatchStore::SCHEMA</code> y declara las
+        columnas de texto como <code>TEXT</code> (no <code>VARCHAR(n)</code>) para
+        que el códec de SQLite lo lea.</p>
+      </section>
+
+      <section class="section">
+        <h2>El dashboard</h2>
+        <p><code>CatchHttp</code> sirve la interfaz y su API bajo
+        <code>CatchHttpConfig::path</code> (<code>/rdd-catch</code> por defecto).
+        <code>authorize</code> protege el HTML y la API y, por defecto, está
+        cerrado; la ingesta se autentica por su cuenta con el header. La
+        UI es una app Vue 3 + TypeScript estricto + Tailwind + shadcn-vue + Lucide
+        con el tema «oxide forge», compilada a un único HTML embebido, sin CDN ni
+        <code>eval</code>.</p>
+        <table>
+          <tr><th>Método y ruta</th><th>Respuesta</th></tr>
+          <tr><td><code>GET /rdd-catch</code></td><td>HTML del dashboard; el Bearer que se pega en el panel de conexión vive en <code>sessionStorage</code></td></tr>
+          <tr><td><code>GET /rdd-catch/api/overview</code></td><td>Totales, incidencias, usuarios, proporción de errores, serie temporal, niveles, top de incidencias, tags, entornos, releases y culprits</td></tr>
+          <tr><td><code>GET /rdd-catch/api/issues</code></td><td>Incidencias agrupadas por huella con conteo, usuarios y primera/última vez</td></tr>
+          <tr><td><code>GET /rdd-catch/api/issues/:fingerprint</code></td><td>Detalle con eventos, stack, breadcrumbs, tags, <code>extra</code>, petición y usuario</td></tr>
+          <tr><td><code>GET /rdd-catch/api/events/:id</code></td><td>Evento completo</td></tr>
+          <tr><td><code>GET</code> · <code>PUT /rdd-catch/api/settings</code></td><td>Webhooks y retención; el secreto nunca se devuelve, solo <code>has_secret</code></td></tr>
+          <tr><td><code>POST /rdd-catch/api/settings/webhooks/test</code></td><td>Envía un evento sintético a un webhook configurado</td></tr>
+          <tr><td><code>POST /rdd-catch/api/:project_id/store</code></td><td>Ingesta con <code>x-rdd-catch-auth</code>; responde <code>{"id": "..."}</code></td></tr>
+        </table>
+        <p>Cualquier otra ruta del subárbol responde 404 y un método no permitido
+        405 con <code>Allow</code>, ambos en Problem Details. La UI ofrece Resumen,
+        Incidencias, Detalle, Webhooks y Ajustes, con gráficos SVG en línea y
+        filtros por rango, entorno, release, nivel y texto.</p>
+      </section>
+
+      <section class="section">
+        <h2>Webhooks de salida</h2>
+        <p>Los ajustes del store contienen <code>webhooks</code> y
+        <code>retention_hours</code>. Cada webhook guarda <code>url</code>,
+        <code>secret</code>, <code>enabled</code>, <code>min_level</code> y
+        <code>environments</code>. Tras guardar un evento, cada webhook habilitado
+        recibe un <code>POST</code> JSON con <code>x-rdd-catch-event</code> y
+        <code>x-rdd-catch-signature: sha256=&lt;HMAC-SHA256 del cuerpo&gt;</code>.</p>
+        <pre data-lang="json"><code>{
+  "webhooks": [
+    {
+      "url": "https://hooks.example.com/errores",
+      "secret": "secreto-compartido",
+      "enabled": true,
+      "min_level": "error",
+      "environments": ["production"]
+    }
+  ],
+  "retention_hours": 720
+}</code></pre>
+        <ul>
+          <li>El tiempo límite es de 5 s y hay un solo intento: un fallo se registra y no se reintenta.</li>
+          <li>Un <code>PUT</code> con secreto vacío conserva el anterior; el secreto nunca sale en un <code>GET</code>.</li>
+          <li>Para verificar la firma, calcula HMAC-SHA256 del cuerpo con el secreto y compara con el valor tras <code>sha256=</code>.</li>
+        </ul>
+      </section>
+
+      <section class="section">
+        <h2>El demo: <code>--catch</code></h2>
+        <p><code>example/todo-app --catch</code> inicializa el hub, instala el
+        gancho de pánicos y monta el dashboard protegido por el JWT de
+        administración. Sin <code>REDIS_URL</code> los eventos viven en
+        <code>SqlCatchStore</code> sobre el SQLite del demo; con él pasan a Redis.
+        El modo se acumula con <code>--graphql</code>, <code>--openapi</code>,
+        <code>--static</code>, <code>--worker</code> y <code>--upload</code>.</p>
+        <table>
+          <tr><th>Variable</th><th>Por defecto</th><th>Efecto</th></tr>
+          <tr><td><code>DATABASE_URL</code></td><td><code>sqlite://todo-app.db</code></td><td>Motor del store SQL</td></tr>
+          <tr><td><code>REDIS_URL</code></td><td>—</td><td>Con valor, <code>RedisCatchStore</code>; sin él, store SQL</td></tr>
+          <tr><td><code>CATCH_MAX_EVENTS</code></td><td><code>10000</code></td><td>Tope del store SQL o en memoria</td></tr>
+          <tr><td><code>RDD_CATCH_DSN</code></td><td>—</td><td>Con DSN, los eventos viajan a otro servidor de captura</td></tr>
+          <tr><td><code>RDD_CATCH_ENVIRONMENT</code></td><td><code>development</code></td><td>Entorno de todos los eventos</td></tr>
+          <tr><td><code>RDD_CATCH_RELEASE</code></td><td>versión del binario</td><td>Release de todos los eventos</td></tr>
+          <tr><td><code>RDD_CATCH_TAGS</code></td><td>—</td><td>Tags globales <code>clave=valor,clave=valor</code></td></tr>
+          <tr><td><code>RDD_CATCH_SAMPLE_RATE</code></td><td><code>1.0</code></td><td>Muestreo determinista en <code>[0, 1]</code></td></tr>
+          <tr><td><code>RDD_CATCH_RETENTION_HOURS</code></td><td><code>720</code></td><td>Retención usada al podar y en los ajustes</td></tr>
+          <tr><td><code>RDD_CATCH_PUBLIC_KEY</code></td><td><code>todo-app-public</code></td><td>Clave de la ingesta sin DSN</td></tr>
+          <tr><td><code>RDD_CATCH_PROJECT</code></td><td><code>todo-app</code></td><td>Proyecto de la ingesta sin DSN</td></tr>
+        </table>
+        <pre data-lang="bash"><code>cargo run -p todo-app -- --catch --openapi
+TOKEN=$(curl -s localhost:3000/auth/login -H 'content-type: application/json' \
+  -d '{"email":"admin@example.com","password":"..."}' | jq -r .access_token)
+
+curl -s -H "Authorization: Bearer $TOKEN" localhost:3000/rdd-catch | head -n 1   # HTML
+curl -s -X POST -H "Authorization: Bearer $TOKEN" localhost:3000/catch-demo/fail # 500
+curl -s -H "Authorization: Bearer $TOKEN" localhost:3000/rdd-catch/api/issues    # 1 incidencia
+curl -s -H "Authorization: Bearer $TOKEN" "localhost:3000/rdd-catch/api/overview?range=24h"</code></pre>
+        <p>Sin Bearer el dashboard responde 401; un usuario autenticado sin rol
+        Admin recibe 403. <code>POST /catch-demo/fail</code> construye un error, lo
+        captura con <code>catch_err</code> y lo devuelve como 500 en Problem
+        Details; solo se documenta en OpenAPI cuando coinciden <code>--catch</code>
+        y <code>--openapi</code>. Sin <code>--catch</code>, ni la ruta ni el
+        dashboard existen.</p>
+      </section>
+
+      <section class="section">
+        <h2>Límites de esta fase</h2>
+        <ul>
+          <li>No hay protocolo Envelope ni compatibilidad con el SDK de Sentry, source maps ni simbolización.</li>
+          <li>No hay alertas, equipos, cuentas, rendimiento, trazas, replay ni feedback.</li>
+          <li>Redis no cubre clúster, Sentinel ni TLS (<code>rediss://</code>).</li>
+          <li>Los webhooks no tienen cola durable ni reintentos: un fallo solo se registra.</li>
+          <li>La captura no es automática para excepciones del lenguaje: en Rust se llama de forma explícita y el gancho cubre los pánicos.</li>
+        </ul>
+        <p>Requisitos completos: RF-279 a RF-292 en la
+        <a href="../especificacion.html">especificación</a> (§10.14).</p>
+      </section>
+
+      <nav class="doc-pager" aria-label="Navegación de la guía">
+        <a class="pager-link prev" href="subida-archivos.html"><span class="dir">← Anterior</span><span class="title">Subida de archivos</span></a>
+        <a class="pager-link next disabled" aria-disabled="true"><span class="dir">Siguiente →</span><span class="title">Fin de la guía</span></a>
+      </nav>
+    </main>
+  </article>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      RDD.enhanceCode(document);
+    });
+  </script>
+</body>
+</html>

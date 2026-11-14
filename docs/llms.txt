@@ -26,6 +26,7 @@ Datos canónicos del proyecto:
 - [JWT en el explorer](https://jhonwick20262027-boop.github.io/rukito/guide/jwt-explorer.html): obtener un Bearer, pegarlo en la pestaña Cabeceras y ejecutar operaciones autenticadas.
 - [Archivos estáticos](https://jhonwick20262027-boop.github.io/rukito/guide/static.html): montar un directorio con `rdd-static`, defensa contra traversal, MIME, ETag, caché inmutable y fallback de SPA.
 - [Subida de archivos](https://jhonwick20262027-boop.github.io/rukito/guide/subida-archivos.html): puerto `ObjectStorage`, `MemoryStorage` y adaptadores para S3, Azure Blob y GCS configurados por constructor o por entorno.
+- [Captura de errores](https://jhonwick20262027-boop.github.io/rukito/guide/rdd-catch.html): `rdd-catch` con DSN, scope, tags, stores SQL sobre el adaptador activo, memoria y Redis, dashboard `/rdd-catch` y webhooks firmados.
 - [Benchmark](https://jhonwick20262027-boop.github.io/rukito/benchmark.html): latencia p50/p95/p99 y tasas de HTTP y WebSocket del arnés `rdd-bench`.
 - [Especificación completa](https://jhonwick20262027-boop.github.io/rukito/especificacion.html): principios, requisitos RF/RA/RP, decisiones de arquitectura y criterios de aceptación.
 

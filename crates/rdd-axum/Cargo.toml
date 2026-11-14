@@ -26,10 +26,14 @@ openapi = ["dep:rdd-openapi"]
 # Montaje de archivos estáticos (§10.11, RP-033). El crate es neutral; aquí solo
 # se traduce la respuesta al router (RA-023).
 static-files = ["dep:rdd-static"]
+# Montaje de `/rdd-catch` (§10.14, RP-034). La captura es neutral y el
+# dashboard no conoce el router; aquí solo se traduce la petición (RA-026).
+catch = ["dep:rdd-catch"]
 
 [dependencies]
 # RA-012: esta plataforma no depende de `rdd-hyper` ni de ninguna otra plataforma.
 rdd-core.workspace = true
+rdd-catch = { workspace = true, optional = true }
 rdd-graphql = { workspace = true, optional = true }
 rdd-mcp = { workspace = true, optional = true }
 rdd-openapi = { workspace = true, optional = true }

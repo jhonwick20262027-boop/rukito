@@ -52,6 +52,9 @@ rdd-static = { workspace = true, optional = true }
 # Storage de objetos (§10.13). No se monta en el router: la app lo usa desde su
 # capa de infraestructura (RF-276, RA-025).
 rdd-upload = { workspace = true, optional = true }
+# Captura de errores (§10.14). El montaje `/rdd-catch` lo aporta `rdd-axum` con
+# su feature `catch`; el dashboard vive en el crate neutral (RA-026).
+rdd-catch = { workspace = true, optional = true }
 # Lo que genera la macro GraphQL habla JSON; se re-exporta para que el proyecto
 # del usuario no tenga que declararlo (RN-012).
 serde_json.workspace = true
@@ -88,6 +91,12 @@ upload       = ["dep:rdd-upload"]
 upload-aws   = ["upload", "rdd-upload/aws"]
 upload-azure = ["upload", "rdd-upload/azure"]
 upload-gcs   = ["upload", "rdd-upload/gcp"]
+# §10.14, RF-290: captura de errores estilo Sentry y su dashboard `/rdd-catch`.
+# Requiere `axum`, igual que GraphQL, OpenAPI y los estáticos. `catch-redis`
+# añade el store RESP2 y `catch-webhook` los webhooks firmados.
+catch         = ["dep:rdd-catch", "rdd-axum/catch"]
+catch-redis   = ["catch", "rdd-catch/redis"]
+catch-webhook = ["catch", "rdd-catch/webhook"]
 
 [dev-dependencies]
 bytes.workspace = true
@@ -98,6 +107,10 @@ hyper.workspace = true
 hyper-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# K-08 comprueba por su cuenta la firma HMAC-SHA256 de los webhooks.
+hex.workspace = true
+hmac.workspace = true
+sha2.workspace = true
 # La suite S crea un directorio temporal con su `index.html` y sus assets.
 tempfile.workspace = true
 tokio.workspace = true

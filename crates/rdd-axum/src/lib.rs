@@ -17,6 +17,8 @@
 //! # }
 //! ```
 
+#[cfg(feature = "catch")]
+mod catch_http;
 #[cfg(feature = "graphql")]
 mod graphql_http;
 #[cfg(feature = "mcp-http")]

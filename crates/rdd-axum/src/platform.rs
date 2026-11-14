@@ -15,6 +15,7 @@ use axum::routing::{Route, any};
 use axum::{Router, routing::MethodRouter};
 use rdd_core::error::{PlatformError, PlatformResult};
 #[cfg(any(
+    feature = "catch",
     feature = "graphql",
     feature = "openapi",
     feature = "mcp-http",
@@ -57,6 +58,8 @@ impl Layer<Route> for ErasedLayer {
 #[derive(Clone)]
 pub struct AxumPlatform {
     layers: Vec<ErasedLayer>,
+    #[cfg(feature = "catch")]
+    catch: Vec<Arc<rdd_catch::CatchHttp>>,
     #[cfg(feature = "graphql")]
     graphql: Vec<Arc<rdd_graphql::GraphqlHttp>>,
     #[cfg(feature = "mcp-http")]
@@ -78,6 +81,8 @@ impl AxumPlatform {
     pub fn new() -> Self {
         Self {
             layers: Vec::new(),
+            #[cfg(feature = "catch")]
+            catch: Vec::new(),
             #[cfg(feature = "graphql")]
             graphql: Vec::new(),
             #[cfg(feature = "mcp-http")]
@@ -138,6 +143,18 @@ impl AxumPlatform {
         self
     }
 
+    /// Monta el dashboard de captura de errores en su subárbol (RF-288, RP-034).
+    ///
+    /// El subárbol se sirve con `any(...)` para que la cadena global (CORS, JWT,
+    /// RateLimit) decida antes que el dashboard; las rutas literales del núcleo
+    /// conservan la prioridad del enrutado. Un choque con una ruta HTTP, un
+    /// canal u otro montaje, o una ruta inválida, impide arrancar.
+    #[cfg(feature = "catch")]
+    pub fn catch(mut self, catch: rdd_catch::CatchHttp) -> Self {
+        self.catch.push(Arc::new(catch));
+        self
+    }
+
     /// Añade una capa Tower al servidor (RP-011).
     ///
     /// Las capacidades del servidor se configuran aquí, nunca en `App`. La capa
@@ -163,7 +180,12 @@ impl AxumPlatform {
     fn router(&self, app: Arc<HttpApp>, shutdown: ShutdownSignal) -> PlatformResult<Router> {
         #[cfg(feature = "mcp-http")]
         validate_mcp(&self.mcp, &app)?;
-        #[cfg(any(feature = "graphql", feature = "openapi", feature = "static-files"))]
+        #[cfg(any(
+            feature = "catch",
+            feature = "graphql",
+            feature = "openapi",
+            feature = "static-files"
+        ))]
         let mcp_paths: Vec<String> = {
             #[cfg(feature = "mcp-http")]
             {
@@ -179,7 +201,7 @@ impl AxumPlatform {
         };
         #[cfg(feature = "graphql")]
         validate_graphql(&self.graphql, &mcp_paths, &app)?;
-        #[cfg(any(feature = "openapi", feature = "static-files"))]
+        #[cfg(any(feature = "catch", feature = "openapi", feature = "static-files"))]
         let graphql_paths: Vec<String> = {
             #[cfg(feature = "graphql")]
             {
@@ -195,7 +217,7 @@ impl AxumPlatform {
         };
         #[cfg(feature = "openapi")]
         validate_openapi(&self.openapi, &mcp_paths, &graphql_paths, &app)?;
-        #[cfg(all(feature = "openapi", feature = "static-files"))]
+        #[cfg(all(feature = "openapi", any(feature = "catch", feature = "static-files")))]
         let openapi_paths: Vec<String> = self
             .openapi
             .iter()
@@ -211,8 +233,25 @@ impl AxumPlatform {
                     .chain([normalize_path(&settings.json_path())])
             })
             .collect();
-        #[cfg(all(feature = "static-files", not(feature = "openapi")))]
+        #[cfg(all(
+            any(feature = "catch", feature = "static-files"),
+            not(feature = "openapi")
+        ))]
         let openapi_paths: Vec<String> = Vec::new();
+        #[cfg(feature = "static-files")]
+        let catch_paths: Vec<String> = {
+            #[cfg(feature = "catch")]
+            {
+                self.catch
+                    .iter()
+                    .map(|catch| normalize_path(catch.config().path_value()))
+                    .collect()
+            }
+            #[cfg(not(feature = "catch"))]
+            {
+                Vec::new()
+            }
+        };
         #[cfg(feature = "static-files")]
         validate_static(
             &self.static_files,
@@ -220,7 +259,32 @@ impl AxumPlatform {
             &mcp_paths,
             &graphql_paths,
             &openapi_paths,
+            &catch_paths,
         )?;
+        #[cfg(feature = "catch")]
+        {
+            let static_mounts: Vec<String> = {
+                #[cfg(feature = "static-files")]
+                {
+                    self.static_files
+                        .iter()
+                        .map(|files| normalize_path(files.settings().mount_path()))
+                        .collect()
+                }
+                #[cfg(not(feature = "static-files"))]
+                {
+                    Vec::new()
+                }
+            };
+            validate_catch(
+                &self.catch,
+                &app,
+                &mcp_paths,
+                &graphql_paths,
+                &openapi_paths,
+                &static_mounts,
+            )?;
+        }
         let limits = app.limits;
         #[cfg(not(feature = "ws"))]
         let _ = shutdown;
@@ -335,6 +399,29 @@ impl AxumPlatform {
                 ]
             };
             for pattern in patterns {
+                router = router.route(&pattern, apply_layers(any(handler.clone()), &self.layers));
+            }
+        }
+
+        #[cfg(feature = "catch")]
+        for catch in &self.catch {
+            let mount = normalize_path(catch.config().path_value());
+            let handler = {
+                let app = Arc::clone(&app);
+                let catch = Arc::clone(catch);
+                move |req: Request| {
+                    let app = Arc::clone(&app);
+                    let catch = Arc::clone(&catch);
+                    async move { crate::catch_http::serve_catch(app, catch, req).await }
+                }
+            };
+            // El subárbol cubre el dashboard y su API; las rutas literales del
+            // núcleo siguen teniendo prioridad en Axum (RP-034).
+            for pattern in [
+                mount.clone(),
+                format!("{mount}/"),
+                format!("{mount}/{{*path}}"),
+            ] {
                 router = router.route(&pattern, apply_layers(any(handler.clone()), &self.layers));
             }
         }
@@ -633,6 +720,77 @@ fn validate_openapi(
     Ok(())
 }
 
+/// Comprueba el montaje del dashboard de captura antes de arrancar (RF-288).
+#[cfg(feature = "catch")]
+fn validate_catch(
+    catches: &[Arc<rdd_catch::CatchHttp>],
+    app: &HttpApp,
+    mcp_paths: &[String],
+    graphql_paths: &[String],
+    openapi_paths: &[String],
+    static_mounts: &[String],
+) -> PlatformResult<()> {
+    let mut seen: Vec<String> = Vec::new();
+    for catch in catches {
+        let raw = catch.config().path_value();
+        let path = normalize_path(raw);
+        let literal = raw.starts_with('/')
+            && raw != "/"
+            && raw == path
+            && !raw.contains([':', '*', '{', '}', '?', ' ', '\t', '\n']);
+        if !literal {
+            return Err(PlatformError::other(anyhow::anyhow!(
+                "ruta de captura inválida `{raw}`: se espera una ruta literal como `/rdd-catch`"
+            )));
+        }
+        if seen.contains(&path) {
+            return Err(PlatformError::other(anyhow::anyhow!(
+                "ruta de captura duplicada `{path}`: ya hay un montaje en esa ruta"
+            )));
+        }
+        if app
+            .routes
+            .iter()
+            .any(|def| normalize_path(&def.path) == path)
+        {
+            return Err(PlatformError::other(anyhow::anyhow!(
+                "la ruta de captura `{path}` colisiona con una ruta HTTP"
+            )));
+        }
+        if app
+            .upgrades
+            .iter()
+            .any(|upgrade| normalize_path(&upgrade.path) == path)
+        {
+            return Err(PlatformError::other(anyhow::anyhow!(
+                "la ruta de captura `{path}` colisiona con un canal de actualización"
+            )));
+        }
+        if mcp_paths.contains(&path) {
+            return Err(PlatformError::other(anyhow::anyhow!(
+                "la ruta de captura `{path}` colisiona con el montaje `/mcp`"
+            )));
+        }
+        if graphql_paths.contains(&path) {
+            return Err(PlatformError::other(anyhow::anyhow!(
+                "la ruta de captura `{path}` colisiona con el montaje `/graphql`"
+            )));
+        }
+        if openapi_paths.contains(&path) {
+            return Err(PlatformError::other(anyhow::anyhow!(
+                "la ruta de captura `{path}` colisiona con el montaje `/api-docs`"
+            )));
+        }
+        if static_mounts.iter().any(|mount| overlaps(mount, &path)) {
+            return Err(PlatformError::other(anyhow::anyhow!(
+                "la ruta de captura `{path}` se solapa con un montaje estático"
+            )));
+        }
+        seen.push(path);
+    }
+    Ok(())
+}
+
 /// Comprueba los montajes estáticos antes de arrancar (RF-255, RP-033).
 #[cfg(feature = "static-files")]
 fn validate_static(
@@ -641,6 +799,7 @@ fn validate_static(
     mcp_paths: &[String],
     graphql_paths: &[String],
     openapi_paths: &[String],
+    catch_paths: &[String],
 ) -> PlatformResult<()> {
     let mut seen: Vec<String> = Vec::new();
     for site in sites {
@@ -666,7 +825,8 @@ fn validate_static(
                 .any(|upgrade| normalize_path(&upgrade.path) == mount)
             || mcp_paths.contains(&mount)
             || graphql_paths.contains(&mount)
-            || openapi_paths.contains(&mount);
+            || openapi_paths.contains(&mount)
+            || catch_paths.iter().any(|other| overlaps(other, &mount));
         if conflict {
             return Err(PlatformError::other(anyhow::anyhow!(
                 "el montaje estático `{mount}` colisiona con otra ruta montada"
@@ -678,7 +838,7 @@ fn validate_static(
 }
 
 /// `true` si los dos prefijos se pisan: uno es el otro o cuelga de él.
-#[cfg(feature = "static-files")]
+#[cfg(any(feature = "catch", feature = "static-files"))]
 fn overlaps(a: &str, b: &str) -> bool {
     a == b
         || a == "/"

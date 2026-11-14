@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rdd::AxumPlatform;
+use rdd::db::DbAdapter;
 use rdd::graphql::{GraphqlHttp, GraphqlHttpConfig, Schema};
 use rdd::mcp::{Extensions, McpHttp, McpHttpConfig, McpServer};
 use rdd::openapi::{OpenApiHttp, OpenApiHttpConfig};
@@ -43,6 +44,10 @@ async fn main() -> Result<()> {
     // montado (RF-248).
     let upload = std::env::args().skip(1).any(|arg| arg == "--upload");
 
+    // §26.14: `--catch` monta el dashboard y su store comparte este adaptador con
+    // la app, así que se conecta una sola vez, antes de construirla.
+    let catch = std::env::args().skip(1).any(|arg| arg == "--catch");
+
     // El codec se construye aquí, no dentro del módulo: `users::module` recibe el
     // token codec como parámetro para que las pruebas puedan pasar el suyo sin
     // tocar el entorno (§26.3).
@@ -68,6 +73,17 @@ async fn main() -> Result<()> {
     // REST y salen por `/ws/tasks` (§10.4, §10.5).
     let feed = modules::tasks::TaskFeed::new();
 
+    // La URL viene solo del entorno (RF-063); el respaldo lo puso
+    // `rdd new --database` en `config/database_config.rs` (RF-189).
+    // `rdd run --memory` deja `RDD_MEMORY=1` para elegir el backend en memoria
+    // sin base de datos (§14.1, RF-015). §26.14: el adaptador se resuelve aquí y
+    // se comparte con `--catch`, para no abrir dos conexiones ni dos motores.
+    let adapter: Arc<dyn DbAdapter> = if std::env::var("RDD_MEMORY").is_ok() {
+        Arc::new(rdd::db::MemoryBackend::new())
+    } else {
+        rdd::db::connect(&config::database_config::url()).await?
+    };
+
     // `rdd g module` inserta debajo del marcador; no quitar el comentario (§14.3).
     let app = App::new()
         .config(config)
@@ -83,22 +99,11 @@ async fn main() -> Result<()> {
         // sesión y `TaskFeed::authorize` exige que exista (RF-198, §26.7).
         .provide(feed.clone())
         .socket("/ws/tasks", feed)
+        .adapter(Arc::clone(&adapter))
         // rdd:modules
         .module(modules::users::module(tokens))
         .module(modules::tasks::module())
         .module(app_module::module());
-
-    // La URL viene solo del entorno (RF-063); el respaldo lo puso
-    // `rdd new --database` en `config/database_config.rs` (RF-189).
-    let app = app.database(config::database_config::url());
-
-    // `rdd run --memory` deja `RDD_MEMORY=1` para elegir el backend en memoria
-    // sin base de datos (§14.1, RF-015).
-    let app = if std::env::var("RDD_MEMORY").is_ok() {
-        app.in_memory()
-    } else {
-        app
-    };
 
     // §10.13, §26.13: `--upload` monta `POST/GET/DELETE /files` sobre el puerto.
     // El límite de cuerpo se aplica antes del handler, así que un archivo mayor
@@ -107,6 +112,38 @@ async fn main() -> Result<()> {
         let storage = config::upload_config::storage()?;
         app.body_limit(config::upload_config::max_bytes())
             .module(modules::files::module(storage))
+    } else {
+        app
+    };
+
+    // Los montajes opcionales comparten router y contenedor; se acumulan para
+    // que `--graphql --openapi --static --catch` sirva el explorer, la
+    // documentación, la página del demo y el dashboard a la vez.
+    let mut platform = AxumPlatform::new();
+    let mut mounted = false;
+
+    // §10.14, §26.14: `--catch` inicializa el hub, instala el gancho de pánicos
+    // y monta `/rdd-catch` protegido por el JWT de administración. La ingesta
+    // por DSN se autentica dentro de `CatchHttp`, no con `authorize` (RF-288).
+    let app = if catch {
+        let (config, store) = config::catch_config::load(Arc::clone(&adapter)).await?;
+        rdd::catch::init(config, Arc::clone(&store))?;
+        rdd::catch::install_panic_hook();
+        let (key, project) = config::catch_config::ingest_key();
+        let dashboard = rdd::catch::CatchHttp::new(
+            store,
+            rdd::catch::CatchHttpConfig::new()
+                .ingest_key(key, project)
+                .authorize(|req: &rdd::http::Request| match req.ext::<Session>() {
+                    Some(session) if session.role.satisfies(Role::Admin) => Ok(()),
+                    Some(_) => Err(Error::Forbidden),
+                    None => Err(Error::Unauthorized),
+                }),
+        );
+        platform = platform.catch(dashboard);
+        mounted = true;
+        app.middleware(middleware::catch_breadcrumb::CatchBreadcrumbs)
+            .module(modules::catch_demo::module())
     } else {
         app
     };
@@ -140,9 +177,7 @@ async fn main() -> Result<()> {
     // Los cuatro montajes opcionales comparten router y contenedor; se acumulan
     // para que `--graphql --openapi --static` sirva el explorer, la documentación
     // y la página del demo a la vez sobre el mismo servidor REST.
-    let mut platform = AxumPlatform::new();
-    let mut mounted = false;
-
+    //
     // §26.8: `--mcp-http` monta `/mcp` en el mismo router y contenedor. La
     // identidad la pone el `JwtMiddleware` global y `require_session` la exige
     // después de la cadena global (RF-231).
@@ -183,7 +218,7 @@ async fn main() -> Result<()> {
     // comprueba que cubra exactamente las rutas montadas (RF-248).
     if std::env::args().skip(1).any(|arg| arg == "--openapi") {
         let docs = config::openapi_config::load();
-        let openapi = OpenApiHttp::new(openapi::document(upload)).config(
+        let openapi = OpenApiHttp::new(openapi::document(upload, catch)).config(
             OpenApiHttpConfig::new()
                 .path(docs.path)
                 .docs(docs.docs)

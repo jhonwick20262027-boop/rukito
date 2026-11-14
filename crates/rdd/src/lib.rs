@@ -144,6 +144,33 @@ pub mod upload {
     pub use rdd_upload::{S3Config, S3Storage};
 }
 
+/// Captura de errores estilo Sentry y su dashboard `/rdd-catch` (§10.14, RF-290).
+///
+/// El script neutral vive en `rdd-catch`; el montaje lo aporta
+/// `AxumPlatform::catch` (RP-034). Sin `init` todo es un no-op (RN-044).
+#[cfg(feature = "catch")]
+pub mod catch {
+    pub use rdd_catch::{
+        Breadcrumb, Catch, CatchConfig, CatchConfigError, CatchHttp, CatchHttpConfig,
+        CatchSettings, CatchStore, CatchTransport, Dsn, Event, EventFilter, EventId, Exception,
+        Level, MemoryCatchStore, RequestInfo, Secret, SqlCatchStore, StackFrame, User, Webhook,
+        capture_message, catch, catch_err, hub, in_scope, init, install_panic_hook, scope,
+    };
+
+    #[cfg(feature = "catch-redis")]
+    pub use rdd_catch::{RedisCatchStore, RedisClient};
+}
+
+/// `rdd::catch(&err)`, la misma función que `rdd::catch::catch` (§10.14).
+#[cfg(feature = "catch")]
+pub use rdd_catch::catch;
+
+#[cfg(all(feature = "catch", not(feature = "axum")))]
+compile_error!(
+    "la feature `catch` necesita la plataforma `axum`: activa `rdd` con \
+     features = [\"axum\", \"catch\"] (RP-012)"
+);
+
 /// Puebla el registro de adaptadores del núcleo (RF-191).
 ///
 /// Los seis motores se declaran siempre, aunque su feature esté apagada: es lo

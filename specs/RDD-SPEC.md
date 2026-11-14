@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Documento | `RDD-SPEC.md` — **única fuente de verdad** del proyecto |
-| Versión del documento | 0.14.0-draft |
-| Fecha | 2026-11-13 |
+| Versión del documento | 0.15.1-draft |
+| Fecha | 2026-11-14 |
 | Estado | Borrador para aprobación |
 | Nombre del framework | `rdd` (provisional; verificar disponibilidad de nombres de crates antes de publicar) |
 
@@ -40,7 +40,7 @@
 
 ## 2. Alcance
 
-### 2.1 Dentro del alcance (fases 0.1 a 0.15)
+### 2.1 Dentro del alcance (fases 0.1 a 0.16)
 
 - Servidor REST con controladores declarativos por macros, sobre una interfaz de plataforma (§4.4). **Axum es la plataforma por defecto** (`rdd-axum`).
 - Building blocks DDD mínimos: `Aggregate`, `Service`, `Repo<T>`, `Error` de dominio.
@@ -59,6 +59,7 @@
 - **Archivos estáticos** opcionales (fase 0.13, §10.11): el crate `rdd-static` sirve un directorio del disco con resolución segura de rutas, MIME, ETag, caché, índice y fallback de SPA; es neutral —solo depende de `rdd-core`— y el montaje lo hace `rdd-axum` con la feature `static-files` (ADR-32, RP-033). Los archivos se leen en tiempo de petición: no hay *hot reload*, vigilancia de archivos ni empaquetado de assets en el binario; los únicos artefactos embebidos siguen siendo el explorer (§10.9) y la UI de OpenAPI (§10.10).
 - **Trabajos en segundo plano** opcionales (fase 0.14, §10.12): el crate neutral `rdd-jobs` define el puerto `Queue`, el contrato `Job`, el `Worker` con concurrencia, reintentos con espera exponencial, *lease* de visibilidad, *dead-letter* e idempotencia de encolado; `InMemoryQueue` cubre pruebas y `SqliteQueue` vive en `rdd-sqlite` con la feature `jobs` (ADR-33). La entrega es **at-least-once**: un trabajo puede ejecutarse más de una vez y el handler debe ser idempotente. Redis, los brokers externos y el cron quedan fuera de esta fase.
 - **Subida de archivos** opcional (fase 0.15, §10.13): el crate neutral `rdd-upload` define el puerto `ObjectStorage` (`put`/`get`/`head`/`delete`), la política de claves `ObjectKey` y un `MemoryStorage` para pruebas y desarrollo, y trae adaptadores para **AWS S3**, **Azure Blob Storage** y **Google Cloud Storage** que firman sus peticiones REST a mano (SigV4, `SharedKey` y `GOOG4-HMAC-SHA256`) sobre un único cliente `hyper` + `hyper-rustls`, sin SDK de nube (ADR-34). Cada adaptador se configura por constructor o por variables de entorno (`AWS_*`, `AZURE_STORAGE_*`, `GCS_*`), con precedencia constructor > entorno > defecto no secreto. El framework no monta rutas ni conoce credenciales: la app usa el puerto desde sus services y controllers.
+- **Captura de errores** opcional (fase 0.16, §10.14): el crate neutral `rdd-catch` replica la funcionalidad esencial de Sentry —DSN, `environment`, `release`, `tags`, `scope`, breadcrumbs y stack trace— con captura explícita (`rdd::catch(&err)`), gancho de pánicos y un puerto `CatchStore`; `SqlCatchStore` guarda por defecto en el adaptador de BD activo (SQLite en el demo, y cualquier otro motor de §12 sin cambiar el crate), `MemoryCatchStore` sirve a los tests y `RedisCatchStore` (RESP2 escrito a mano) queda como adaptador opcional, y `rdd-axum` monta el dashboard `/rdd-catch` con una UI Vue 3 + shadcn-vue del tema «oxide forge» (ADR-35). El dashboard ofrece métricas, incidencias agrupadas, detalle del stack, filtros y configuración de webhooks firmados. Ingesta remota por DSN opcional; sin protocolo Envelope de Sentry ni dependencia de su SDK o de su servidor.
 
 ### 2.2 Fuera del alcance (explícito)
 
@@ -93,6 +94,12 @@
 | **Administración de buckets/containers, listado y configuración del servicio** | El adaptador asume que el bucket o contenedor ya existe y opera por clave: no los crea, no lista ni busca por prefijo y no configura lifecycle, CORS, versionado, cifrado del lado del servidor ni políticas de acceso. Eso es del operador de la nube (§10.13). |
 | **Identidades de nube por metadatos y SDKs oficiales** | Solo se admiten **claves estáticas** por constructor o entorno (más `AWS_SESSION_TOKEN`). Quedan fuera IMDS, workload identity, managed identity, service-account JSON/OAuth2, ADC y los crates `aws-sdk-s3`, `azure_storage_*` y `google-cloud-*`: la firma y el protocolo viven en `rdd-upload` (ADR-34). GCS se autentica con **claves HMAC de interoperabilidad**, no con una cuenta de servicio. |
 | **Reintentos automáticos y *failover* entre nubes** | Un fallo del proveedor se devuelve a la app con su estado y su código; `rdd-upload` no reintenta, no cambia de región ni de proveedor y no oculta el error. La política de reintentos es de la app (§10.13, RF-275). |
+| **Protocolo Envelope de Sentry, SDK oficial y compatibilidad con su servidor** | `rdd-catch` replica el modelo y la experiencia —DSN, scope, tags, `environment`, `release`, stack y agrupación—, no el protocolo: la ingesta acepta un JSON propio con una cabecera de clave del DSN (§10.14, ADR-35). Un cliente Sentry real no puede apuntar a `/rdd-catch` y el SDK `sentry` no se usa. |
+| **Source maps, simbolización, artefactos de release, alertas, equipos y cuentas** | El stack se captura con `std::backtrace::Backtrace` y se muestra tal cual; no hay subida de artefactos ni simbolización de binarios, ni reglas de alerta, miembros, roles ni facturación. El dashboard de 0.16 es de un proyecto y una app (§10.14, RF-288 a RF-289). |
+| **Rendimiento, trazas distribuidas, replay y feedback de usuario** | `rdd-catch` captura errores y mensajes, no transacciones ni spans. Quedan fuera el *performance monitoring*, las trazas distribuidas, la sesión replay, el feedback del usuario y los cron monitors de Sentry (§10.14). |
+| **Redis Cluster, Sentinel y `rediss://`** | El adaptador habla RESP2 contra un nodo por `redis://` con `AUTH`/`SELECT` opcionales; el clúster, la conmutación por fallo y TLS quedan fuera de 0.16 (§10.14, RF-286). La reconexión es un reintento único por operación, no un *failover*. |
+| **Entrega garantizada de webhooks** | El webhook es *best effort*: un intento con tiempo límite fijo, sin cola durable, sin reintentos ni orden. Un fallo se registra y no afecta a la captura ni a la respuesta de la app (§10.14, RF-287). |
+| **Captura automática de excepciones del lenguaje** | Rust no tiene excepciones: `rdd::catch(&err)` es una llamada explícita y el gancho de pánicos cubre los `panic`; no hay intercepción de `Result`, de `?` ni de cada 5xx (§10.14, RF-282, RF-284). |
 | Autenticación completa | Solo el mecanismo de middlewares; un crate `rdd-auth` es candidato futuro. §26 muestra cómo escribir JWT y roles **a nivel de aplicación** con ese mecanismo, que es lo único que el framework promete hoy. |
 | Motores sin adaptador publicado | El puerto `DbAdapter` (§12) es la vía de extensión. SQLite está implementado en `rdd-sqlite` y es el adaptador predeterminado; Oracle, Cassandra y DynamoDB no están previstos. |
 | Migraciones multi-motor | Prisma (§13) sigue siendo **solo PostgreSQL**. Los demás motores usan su herramienta nativa o esquema manual; unificar migraciones es fase aparte. |
@@ -148,6 +155,7 @@ rdd/                              # repositorio del framework
 │   ├── rdd-static/               # archivos estáticos: rutas seguras, MIME, caché y SPA (fase 0.13)
 │   ├── rdd-jobs/                 # puerto Queue, Job, Worker e InMemoryQueue (fase 0.14)
 │   ├── rdd-upload/               # storage de objetos: puerto ObjectStorage, MemoryStorage y adaptadores S3, Azure Blob y GCS (fase 0.15)
+│   ├── rdd-catch/                # captura de errores estilo Sentry: DSN, scope, stores SQL/Memory/Redis, webhooks y dashboard (fase 0.16)
 │   ├── rdd-bench/                # arnés interno de rendimiento HTTP y WebSocket (fase 0.12, no se publica)
 │   ├── rdd-prisma/               # parser de schema.prisma + generador
 │   └── rdd-cli/                  # binario `rdd`
@@ -175,6 +183,8 @@ rdd-mcp  = "..."                          # opcional: servidor MCP por stdio (§
 # o, con la subida de archivos de la fase 0.15 (un adaptador por nube):
 # rdd = { package = "rdd-framework", version = "...", features = ["upload-aws"] }
 # (`upload-azure` y `upload-gcs` para las otras dos; `upload` a secas da el puerto y MemoryStorage)
+# o, con la captura de errores y el dashboard de la fase 0.16:
+# rdd = { package = "rdd-framework", version = "...", features = ["catch", "catch-redis", "catch-webhook"] }
 uuid     = { version = "1", features = ["v4", "serde"] }   # el id del agregado (§7.2)
 # o, sin Axum:
 # rdd = { package = "rdd-framework", version = "...", default-features = false, features = ["hyper", "sqlite"] }
@@ -192,14 +202,16 @@ rdd-core ◄───┼── rdd (fachada) ──► [feature axum]   rdd-axum
      │       │                 ├─► [feature openapi] rdd-openapi
      │       │                 ├─► [feature static-files] rdd-static
      │       │                 ├─► [feature jobs]   rdd-jobs
-     │       │                 └─► [feature upload] rdd-upload
+     │       │                 ├─► [feature upload] rdd-upload
+     │       │                 └─► [feature catch]  rdd-catch
      ├── rdd-axum, rdd-hyper
      ├── rdd-axum ──► rdd-mcp (solo feature `mcp-http`, RA-020)
      ├── rdd-axum ──► rdd-graphql (solo feature `graphql`, RA-021)
      ├── rdd-axum ──► rdd-openapi (solo feature `openapi`, RA-022)
      ├── rdd-axum ──► rdd-static (solo feature `static-files`, RA-023)
+     ├── rdd-axum ──► rdd-catch (solo feature `catch`, RA-026)
      ├── rdd-sqlite ──► rdd-jobs (solo feature `jobs`, RA-024)
-     ├── rdd-cors, rdd-logger, rdd-socket, rdd-mcp, rdd-graphql, rdd-openapi, rdd-static, rdd-jobs, rdd-upload
+     ├── rdd-cors, rdd-logger, rdd-socket, rdd-mcp, rdd-graphql, rdd-openapi, rdd-static, rdd-jobs, rdd-upload, rdd-catch
      ├── rdd-sqlite, rdd-postgres, rdd-mysql, rdd-mongodb, rdd-redis, rdd-mssql
      ├── rdd-platform-tests ──► (dev) cada plataforma
      └── rdd-db-tests ────────► (dev) cada adaptador
@@ -211,9 +223,9 @@ rdd-bench ──► rdd-axum (herramienta interna, nadie depende de ella)
 |---|---|---|
 | `rdd-core` | `http`, `bytes`, `futures`, `tokio`, `serde`, `serde_json`, `tracing`, `uuid`, `thiserror`, `anyhow` | `axum`, `hyper`, `tower-http`, cualquier plataforma, **cualquier driver de BD** (`sqlx`, `mongodb`, `redis`, `tiberius`), Prisma, Node |
 | `rdd-macros` | `syn`, `quote`, `proc-macro2`, crate de diagnósticos | `rdd-core` |
-| `rdd` | `rdd-core`, `rdd-macros`, plataformas, adaptadores, `rdd-socket`, `rdd-mcp`, `rdd-graphql`, `rdd-openapi`, `rdd-static`, `rdd-jobs` y `rdd-upload` (opcionales por feature) | — |
+| `rdd` | `rdd-core`, `rdd-macros`, plataformas, adaptadores, `rdd-socket`, `rdd-mcp`, `rdd-graphql`, `rdd-openapi`, `rdd-static`, `rdd-jobs`, `rdd-upload` y `rdd-catch` (opcionales por feature) | — |
 | `rdd-sqlite` | `rdd-core`, `sqlx` (feature SQLite), `tokio`, `anyhow`; `rdd-jobs` solo con la feature `jobs` | cualquier otro adaptador, cualquier plataforma |
-| `rdd-axum` | `rdd-core`, `axum` (con la feature `ws`), `tower`, `tower-http`; `rdd-mcp` solo con la feature `mcp-http`; `rdd-graphql` solo con la feature `graphql`; `rdd-openapi` solo con la feature `openapi`; `rdd-static` solo con la feature `static-files` | `rdd-hyper` |
+| `rdd-axum` | `rdd-core`, `axum` (con la feature `ws`), `tower`, `tower-http`; `rdd-mcp` solo con la feature `mcp-http`; `rdd-graphql` solo con la feature `graphql`; `rdd-openapi` solo con la feature `openapi`; `rdd-static` solo con la feature `static-files`; `rdd-catch` solo con la feature `catch` | `rdd-hyper` |
 | `rdd-hyper` | `rdd-core`, `hyper`, `hyper-util` | `rdd-axum`, `axum` |
 | `rdd-cors`, `rdd-logger` | `rdd-core`, `http`, `bytes`, `serde`, `thiserror`, `toml`, `tracing` | `axum`, `hyper`, `tower`, `tower-http`, cualquier plataforma |
 | `rdd-socket` | `rdd-core`, `serde`, `serde_json`, `bytes`, `tokio`, `tracing`, `thiserror` | `axum`, `hyper`, `tower`, `tokio-tungstenite`, cualquier plataforma, cualquier driver de BD |
@@ -223,6 +235,7 @@ rdd-bench ──► rdd-axum (herramienta interna, nadie depende de ella)
 | `rdd-static` | `rdd-core`, `anyhow`, `bytes`, `mime_guess`, `tokio` (feature `fs`) | `axum`, `hyper`, `tower`, `tower-http`, cualquier plataforma, cualquier driver de BD, `rdd-cli` |
 | `rdd-jobs` | `rdd-core`, `serde`, `serde_json`, `tokio`, `tracing`, `anyhow` | `axum`, `hyper`, `tower`, cualquier plataforma, cualquier driver de BD (`sqlx`, `mongodb`, `redis`, `tiberius`), `rdd-sqlite`, `rdd-cli` |
 | `rdd-upload` | `rdd-core`, `bytes`, `tokio`, `tracing`, `anyhow`, `thiserror`, `percent-encoding` (codificación de `ObjectKey`, con o sin adaptadores); con las features `aws`/`azure`/`gcp`, además `hyper` y `hyper-util` (cliente), `hyper-rustls` con `rustls` y `webpki-roots`, `http`, `http-body-util`, `hmac`, `sha2`, `hex`, `base64` y `chrono` | `axum`, `tower`, `tower-http`, cualquier plataforma, cualquier driver de BD (`sqlx`, `mongodb`, `redis`, `tiberius`), los SDK de nube (`aws-sdk-s3`, `azure_storage_*`, `google-cloud-*`), `rdd-cli` |
+| `rdd-catch` | `rdd-core`, `serde`, `serde_json`, `bytes`, `tokio`, `tracing`, `anyhow`, `thiserror`, `uuid`, `sha2`, `hex` (huella de agrupación); con la feature `redis`, además el cliente RESP propio sobre `tokio::net` (sin crate `redis`); con las features `http`/`webhook`, además `hyper` y `hyper-util` (cliente), `hyper-rustls` con `rustls` y `webpki-roots`, `http`, `http-body-util` y `hmac` | `axum`, `tower`, `tower-http`, cualquier plataforma, cualquier driver de BD (`sqlx`, `mongodb`, `redis`, `tiberius`), el SDK `sentry` y su servidor, `rdd-cli` |
 | `rdd-bench` | `rdd-core`, `rdd-axum` (con `ws`), `hyper`, `hyper-util`, `http`, `http-body-util`, `tokio-tungstenite`, `serde`, `serde_json`, `tokio`, `bytes`, `futures`, `anyhow`, `tracing` | cualquier crate del framework (es una herramienta interna; no se publica ni lo usa ningún otro crate) |
 | `rdd-postgres`, `rdd-mysql` | `rdd-core`, `sqlx` (feature del motor), `tokio`, `anyhow` | cualquier otro adaptador, cualquier plataforma |
 | `rdd-mongodb` | `rdd-core`, `mongodb`, `tokio`, `anyhow` | `sqlx`, cualquier otro adaptador |
@@ -304,6 +317,20 @@ estaban en la caché offline al planificar la fase, arrastran su propio stack
 HTTP/TLS y sus tres modelos de error, y el subconjunto que necesita el puerto son
 cuatro operaciones sobre REST (⚠️ V29, V30).
 
+La captura de errores repite la forma de los montajes anteriores, con una
+diferencia: el cliente y el dashboard viven en el mismo crate. `rdd-catch` define
+el modelo del evento, el DSN, el scope, el puerto `CatchStore` y los stores SQL,
+de memoria y Redis, y compone la respuesta HTTP del dashboard; `rdd-axum` solo
+monta el prefijo `/rdd-catch` con la feature `catch` (RA-026). El store SQL usa
+el puerto `DbAdapter` del núcleo, así que el mismo código sirve para SQLite,
+PostgreSQL y los demás motores de §12 sin que `rdd-catch` dependa de un driver
+(RA-026). El adaptador Redis se
+escribe a mano sobre RESP2 porque el crate `redis` no estaba en la caché offline
+y el subconjunto que usa el store son siete comandos; `rediss://`, el clúster y
+Sentinel quedan fuera (§2.2, ⚠️ V31). El dashboard es otra UI Vue 3 + shadcn-vue
+con el tema «oxide forge» compilada a un único HTML embebido, igual que el
+explorer y `/api-docs` (ADR-29, ADR-30, ADR-35).
+
 | ID | Requisito |
 |---|---|
 | RA-011 | `rdd-core`, `rdd-cors` y `rdd-logger` NO DEBEN tener a `axum` ni `hyper` en su árbol de dependencias. CI DEBE verificarlo (`cargo tree -p rdd-core` y regla `bans` de `cargo-deny`). |
@@ -320,6 +347,7 @@ cuatro operaciones sobre REST (⚠️ V29, V30).
 | RA-023 | La dependencia entre `rdd-axum` y `rdd-static` va en una sola dirección: `rdd-axum` PUEDE depender de `rdd-static` con la feature `static-files`, y `rdd-static` NO DEBE depender de `rdd-axum`, de `rdd-hyper` ni de ningún crate de plataforma, de Tower, de `tower-http` ni de un driver de BD: solo de `rdd-core` y crates neutrales (`anyhow`, `bytes`, `mime_guess`, `tokio` con `fs`). La resolución de rutas, el MIME, la caché y el SPA no tocan el router; `StaticFiles::handle` (§10.11) solo consume y produce los tipos de `rdd_core::http`. La fachada declara `static-files = ["dep:rdd-static", "rdd-axum/static-files"]`, así que activarla sin `axum` es un error de compilación claro (RP-012). CI DEBE verificar `cargo tree -p rdd-static` (sin plataformas) y `cargo tree -p rdd-hyper -e features` (sin `rdd-static`). |
 | RA-024 | `rdd-jobs` NO DEBE depender de ninguna plataforma, de Tower, de un driver de BD ni de `rdd-sqlite`: solo de `rdd-core` y crates neutrales (`serde`, `serde_json`, `tokio`, `tracing`, `anyhow`). El puerto `Queue`, el `Worker` y la `InMemoryQueue` no tocan SQL ni el router. La dependencia con el motor va en una sola dirección: `rdd-sqlite` PUEDE depender de `rdd-jobs` con la feature `jobs` y NO al revés; ningún otro adaptador lo arrastra. La fachada declara `jobs = ["dep:rdd-jobs"]` y `jobs-sqlite = ["jobs", "sqlite", "rdd-sqlite/jobs"]`; `jobs-sqlite` sin `sqlite` es imposible por construcción y `rdd-hyper` no arrastra `rdd-jobs`. CI DEBE verificar `cargo tree -p rdd-jobs` (sin plataformas ni drivers), `cargo tree -p rdd-sqlite -e features` (sin plataformas) y `cargo tree -p rdd-hyper -e features` (sin `rdd-jobs`). |
 | RA-025 | `rdd-upload` NO DEBE depender de ninguna plataforma, de Tower, de `tower-http`, de un driver de BD ni de un SDK de nube: el puerto, `MemoryStorage` y los tres adaptadores solo usan crates neutrales y, con las features `aws`/`azure`/`gcp`, el **cliente** HTTP `hyper` + `hyper-rustls` (nunca un servidor). Ninguna plataforma DEBE depender de `rdd-upload`: solo la fachada lo reexporta. La fachada declara `upload = ["dep:rdd-upload"]`, `upload-aws = ["upload", "rdd-upload/aws"]`, `upload-azure = ["upload", "rdd-upload/azure"]` y `upload-gcs = ["upload", "rdd-upload/gcp"]`. CI DEBE verificar `cargo tree -p rdd-upload` (sin plataformas, drivers ni SDKs), `cargo tree -p rdd-axum -e features` y `cargo tree -p rdd-hyper -e features` (sin `rdd-upload`). |
+| RA-026 | La dependencia entre `rdd-axum` y `rdd-catch` va en una sola dirección: `rdd-axum` PUEDE depender de `rdd-catch` con la feature `catch`, y `rdd-catch` NO DEBE depender de `rdd-axum`, de `rdd-hyper` ni de ningún crate de plataforma, de Tower ni de un driver de BD: solo de `rdd-core` y crates neutrales. El cliente RESP del store Redis es propio (no el crate `redis`), y el cliente HTTP de `http`/`webhook` es saliente, nunca un servidor. `CatchHttp` (§10.14) solo consume y produce los tipos de `rdd_core::http`; el dashboard no conoce el router. La fachada declara `catch = ["dep:rdd-catch", "rdd-axum/catch"]`, `catch-redis = ["catch", "rdd-catch/redis"]` y `catch-webhook = ["catch", "rdd-catch/webhook"]`. CI DEBE verificar `cargo tree -p rdd-catch` (sin plataformas, drivers ni SDK de Sentry) y `cargo tree -p rdd-axum -e features` / `-p rdd-hyper -e features` (sin `rdd-catch`). |
 
 ### 4.3 Stack tecnológico
 
@@ -441,6 +469,7 @@ App::new().module(tasks::module()).run_on(HyperPlatform::new(), "0.0.0.0:3000").
 | Documento, validación, ejecución, introspección, stream SSE y HTML del explorer de GraphQL (§10.9) | Montar `/graphql`: leer el cuerpo, devolver el HTML ya generado y volcar el stream SSE (RP-030, RP-031) |
 | Documento OpenAPI, validación de rutas, JSON y HTML de la UI (§10.10) | Montar `/api-docs` y sus alias: leer el cuerpo, ejecutar `prepare` y servir HTML o JSON (RP-032) |
 | Resolución segura del directorio, MIME, ETag, caché, índice y SPA (§10.11) | Montar el prefijo: registrar el subárbol, leer el cuerpo con límite, ejecutar `prepare` y traducir la respuesta (RP-033) |
+| Captura, agrupación, métricas, ingesta por DSN y HTML del dashboard (§10.14) | Montar `/rdd-catch`: leer el cuerpo con límite, ejecutar `prepare`, aplicar `authorize` y traducir la respuesta (RP-034) |
 | Abrir el `TcpListener` y capturar señales (`SIGTERM`, `Ctrl+C`) | Servir sobre el `TcpListener` recibido |
 
 **Requisitos de plataforma**
@@ -472,8 +501,9 @@ App::new().module(tasks::module()).run_on(HyperPlatform::new(), "0.0.0.0:3000").
 | RP-031 | Las suscripciones GraphQL DEBEN viajar por el mismo cuerpo SSE que el montaje ya vuelca: el motor entrega un `SseStream` neutral (bytes ya formateados con `event:`/`data:` y comentarios de latido) y la plataforma lo convierte en `Body::from_stream` sin tocar los eventos. Al desconectarse el cliente, el montaje DEBE cancelar la suscripción cerrando la cola; el motor NO DEBE reconectar ni reintentar por su cuenta, y NO DEBE abrir un canal WebSocket (ADR-28). |
 | RP-032 | Un montaje fuera de la tabla (`/api-docs`, §10.10) DEBE ejecutar `prepare` antes de su propio guardián, respetar RP-006 (límite de cuerpo y 413 antes del handler) y renderizar el `Reject` de `prepare` y el `Err` de `authorize` con el mismo mapeo a Problem Details que los handlers (§10.3). La plataforma solo traduce el cuerpo: sirve el HTML y el JSON ya generados y NO DEBE reescribir el documento (RP-004). `rdd-axum` expone el montaje con la feature `openapi`; otra plataforma que lo exponga DEBE pasar O-01 a O-06 (§20). |
 | RP-033 | Un montaje de archivos estáticos (`/site`, §10.11) DEBE ejecutar `prepare` antes de tocar el disco y respetar RP-006 (límite de cuerpo y 413 antes del handler). La plataforma NO DEBE resolver rutas, elegir MIME ni interpretar el archivo: registra el prefijo sobre todos los métodos para que la cadena global decida primero y delega en `StaticFiles::handle`. Si no hay archivo ni índice, DEBE responder el 404 canónico del núcleo **sin repetir la cadena global** (ya corrió en `prepare`). Las rutas literales del núcleo conservan prioridad sobre el subárbol del montaje. `rdd-axum` expone el montaje con la feature `static-files` y valida al arrancar el prefijo, los solapamientos y los choques con rutas HTTP, canales y otros montajes; otra plataforma que lo exponga DEBE pasar S-01 a S-08 (§20). |
+| RP-034 | Un montaje de captura de errores (`/rdd-catch`, §10.14) DEBE ejecutar `prepare` antes de su propio guardián, respetar RP-006 (límite de cuerpo y 413 antes del handler) y renderizar el `Reject` de `prepare` y el `Err` de `authorize` con el mismo mapeo a Problem Details que los handlers (§10.3). La plataforma solo traduce la petición y la respuesta: NO DEBE interpretar el evento, agrupar incidencias, calcular métricas ni reescribir el HTML del dashboard (RP-004). El subárbol del dashboard NO DEBE interceptar rutas literales del núcleo, y la ingesta por DSN se autentica dentro de `CatchHttp`, no con `authorize`. `rdd-axum` expone el montaje con la feature `catch`; otra plataforma que lo exponga DEBE pasar K-09 a K-10 (§20). |
 
-**Nota sobre `rdd-axum`:** registra las rutas de forma **nativa** en el router de Axum (no usa `dispatch`), para aprovechar su enrutado y el soporte de capas Tower. Como hay dos implementaciones de enrutado (Axum y `dispatch`), el riesgo de divergencia se controla con la suite de conformidad (§4.5), que se ejecuta contra ambas. Los canales de §10.4 siguen el mismo patrón: Axum aporta el transporte WebSocket (feature `ws`) y el handshake lo decide `HttpApp::negotiate` (RP-024). El montaje `/mcp` sigue el patrón otra vez: Axum lee el cuerpo, ejecuta `prepare` y vuelca la cola SSE; `McpHttp` decide todo lo demás (§10.8, RP-029). `/graphql` repite el mismo reparto: Axum sirve el HTML del explorer, ejecuta `prepare` y vuelca el `SseStream`; `GraphqlHttp` decide documento, validación, ejecución y eventos (§10.9, RP-030, RP-031). `/api-docs` hace lo mismo con la documentación: Axum lee el cuerpo, ejecuta `prepare` y devuelve el HTML o el JSON compilados; `OpenApiHttp` decide método, guardián, rutas y cuerpo (§10.10, RP-032). El montaje estático repite el patrón por última vez: Axum registra el prefijo sobre un comodín, lee el cuerpo, ejecuta `prepare` y traduce la respuesta; `StaticFiles` resuelve la ruta, el MIME, el ETag, la caché y el SPA, y un fallo se responde con el 404 canónico sin volver a correr la cadena global (§10.11, RP-033).
+**Nota sobre `rdd-axum`:** registra las rutas de forma **nativa** en el router de Axum (no usa `dispatch`), para aprovechar su enrutado y el soporte de capas Tower. Como hay dos implementaciones de enrutado (Axum y `dispatch`), el riesgo de divergencia se controla con la suite de conformidad (§4.5), que se ejecuta contra ambas. Los canales de §10.4 siguen el mismo patrón: Axum aporta el transporte WebSocket (feature `ws`) y el handshake lo decide `HttpApp::negotiate` (RP-024). El montaje `/mcp` sigue el patrón otra vez: Axum lee el cuerpo, ejecuta `prepare` y vuelca la cola SSE; `McpHttp` decide todo lo demás (§10.8, RP-029). `/graphql` repite el mismo reparto: Axum sirve el HTML del explorer, ejecuta `prepare` y vuelca el `SseStream`; `GraphqlHttp` decide documento, validación, ejecución y eventos (§10.9, RP-030, RP-031). `/api-docs` hace lo mismo con la documentación: Axum lee el cuerpo, ejecuta `prepare` y devuelve el HTML o el JSON compilados; `OpenApiHttp` decide método, guardián, rutas y cuerpo (§10.10, RP-032). El montaje estático repite el patrón por última vez: Axum registra el prefijo sobre un comodín, lee el cuerpo, ejecuta `prepare` y traduce la respuesta; `StaticFiles` resuelve la ruta, el MIME, el ETag, la caché y el SPA, y un fallo se responde con el 404 canónico sin volver a correr la cadena global (§10.11, RP-033). El montaje `/rdd-catch` repite el patrón: Axum registra el subárbol, lee el cuerpo con límite, ejecuta `prepare` y traduce la respuesta; `CatchHttp` decide autenticación, ingesta, filtros, métricas y el HTML del dashboard (§10.14, RP-034).
 
 ### 4.5 Suite de conformidad (`rdd-platform-tests`)
 
@@ -487,7 +517,7 @@ async fn conformance() {
 }
 ```
 
-La suite levanta la plataforma en un puerto efímero (`127.0.0.1:0`, por eso el núcleo abre el `TcpListener`, §4.4) y ejecuta peticiones HTTP reales. Los casos C-13 a C-16 son de canal (§10.4): se ejecutan solo en plataformas que declaran `supports_upgrades()` (RP-027), y `dispatch` responde 501 a un upgrade (RP-023). El montaje `/mcp` no añade casos C: su suite es la M de §20 y se ejecuta contra `rdd-axum` con la feature `mcp-http` (RP-029); `dispatch` no lo sirve porque el montaje vive en la plataforma, así que una petición a `/mcp` por `dispatch` recibe el 404 del `fallback`. `/graphql` sigue la misma regla: su suite es la G de §20, se ejecuta contra `rdd-axum` con la feature `graphql` (RP-030) y no añade casos C. `/api-docs` también: su suite es la O de §20, se ejecuta contra `rdd-axum` con la feature `openapi` (RP-032) y no añade casos C. El montaje estático sigue la regla: su suite es la S de §20, se ejecuta contra `rdd-axum` con la feature `static-files` (RP-033) y no añade casos C; `dispatch` no sirve el directorio porque el montaje vive en la plataforma. La cola de trabajos tampoco añade casos C: no es una entrada HTTP y su suite es la J de §20, que corre en proceso con `InMemoryQueue` y contra un archivo SQLite temporal (RF-261 a RF-268).
+La suite levanta la plataforma en un puerto efímero (`127.0.0.1:0`, por eso el núcleo abre el `TcpListener`, §4.4) y ejecuta peticiones HTTP reales. Los casos C-13 a C-16 son de canal (§10.4): se ejecutan solo en plataformas que declaran `supports_upgrades()` (RP-027), y `dispatch` responde 501 a un upgrade (RP-023). El montaje `/mcp` no añade casos C: su suite es la M de §20 y se ejecuta contra `rdd-axum` con la feature `mcp-http` (RP-029); `dispatch` no lo sirve porque el montaje vive en la plataforma, así que una petición a `/mcp` por `dispatch` recibe el 404 del `fallback`. `/graphql` sigue la misma regla: su suite es la G de §20, se ejecuta contra `rdd-axum` con la feature `graphql` (RP-030) y no añade casos C. `/api-docs` también: su suite es la O de §20, se ejecuta contra `rdd-axum` con la feature `openapi` (RP-032) y no añade casos C. El montaje estático sigue la regla: su suite es la S de §20, se ejecuta contra `rdd-axum` con la feature `static-files` (RP-033) y no añade casos C; `dispatch` no sirve el directorio porque el montaje vive en la plataforma. La cola de trabajos tampoco añade casos C: no es una entrada HTTP y su suite es la J de §20, que corre en proceso con `InMemoryQueue` y contra un archivo SQLite temporal (RF-261 a RF-268). El dashboard de captura sigue la regla: su suite es la K de §20, se ejecuta contra `rdd-axum` con la feature `catch` (RP-034) y no añade casos C; `dispatch` no lo sirve porque el montaje vive en la plataforma.
 
 | Caso | Verifica | Requisitos |
 |---|---|---|
@@ -2176,6 +2206,244 @@ los tres reintenta, cambia de región ni de proveedor; un fallo se devuelve como
 | RF-276 | La fachada DEBE declarar `upload = ["dep:rdd-upload"]`, `upload-aws = ["upload", "rdd-upload/aws"]`, `upload-azure = ["upload", "rdd-upload/azure"]` y `upload-gcs = ["upload", "rdd-upload/gcp"]`, y reexportar el puerto, `ObjectKey`, `ObjectMeta`, `PutOptions`, `StoredObject`, `Secret`, `Credentials`, `BoxFuture`, `MemoryStorage` y `UploadConfigError` como `rdd::upload`; cada feature de nube añade su `*Storage` y su `*Config`. `rdd-upload` NO DEBE montarse en el router ni registrarse en `run_main` (RA-025). |
 | RF-277 | `example/todo-app --upload` DEBE montar `POST /files`, `GET /files/:id` y `DELETE /files/:id` sobre el puerto, usando `UPLOAD_DRIVER` (`memory` por defecto, o `aws`/`azure`/`gcs`) y `UPLOAD_MAX_BYTES` (8 MiB por defecto); `POST` recibe el cuerpo con el extractor `Bytes` y un nombre por cabecera, `GET` devuelve la **metadata** en JSON (no los bytes: la respuesta binaria queda fuera de esta fase) y `DELETE` responde 204. La clave DEBE ser `files/{owner_id}/{id}` construida desde la sesión, de modo que un usuario no lea ni borre archivos ajenos (404) y una clave del cliente no llegue nunca al adaptador. La suite U-01 a U-08 (§20) DEBE cubrirlo. |
 
+### 10.14 Captura de errores (`rdd-catch`)
+
+Capturar errores es una **dependencia transversal**: la app llama a
+`rdd::catch(&err)` donde ya conoce el `Error`, el framework añade un gancho de
+pánicos y el dashboard lee del mismo store. `rdd-catch` replica la funcionalidad
+esencial de Sentry —DSN, `scope`, `tags`, `environment`, `release`, breadcrumbs y
+stack trace— con un modelo y una ingesta propios, sin el SDK ni el servidor de
+Sentry (ADR-35). El crate es neutral: define el modelo, el puerto `CatchStore`,
+los stores de memoria y Redis, la captura y la respuesta HTTP del dashboard; el
+montaje en `/rdd-catch` lo hace `rdd-axum` con la feature `catch` (RA-026,
+RP-034).
+
+```rust
+// rdd-catch — API neutral (§10.14)
+pub struct Dsn { /* scheme, host, port, project_id, public_key */ }
+pub struct CatchConfig { /* dsn, environment, release, server_name, tags, sample_rate, max_breadcrumbs, capture_panics */ }
+pub struct Scope { /* user, tags, extra, request, breadcrumbs */ }
+pub struct Event { /* id, timestamp, level, message, exception, tags, extra, breadcrumbs, user, request, environment, release, server_name, handled, fingerprint */ }
+pub struct Exception { /* kind, value, frames */ }
+pub struct StackFrame { /* symbol, file, line, column, in_app */ }
+pub struct Breadcrumb { /* timestamp, category, message, level, data */ }
+pub struct RequestInfo { /* method, path, headers (redactadas), request_id */ }
+pub struct EventFilter { /* from, to, level, environment, release, tag, search, limit, offset */ }
+pub enum Level { Fatal, Error, Warning, Info, Debug }
+pub struct EventId(Uuid);
+pub type BoxFuture<'a, T> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+pub trait CatchStore: Send + Sync + 'static {
+    fn append(&self, event: Event) -> BoxFuture<'_, rdd_core::Result<()>>;
+    fn query(&self, filter: EventFilter) -> BoxFuture<'_, rdd_core::Result<Vec<Event>>>;
+    fn get(&self, id: EventId) -> BoxFuture<'_, rdd_core::Result<Option<Event>>>;
+    fn prune(&self, before_ms: i64) -> BoxFuture<'_, rdd_core::Result<u64>>;
+    fn settings(&self) -> BoxFuture<'_, rdd_core::Result<CatchSettings>>;
+    fn set_settings(&self, settings: CatchSettings) -> BoxFuture<'_, rdd_core::Result<()>>;
+}
+
+pub trait CatchTransport: Send + Sync + 'static {
+    fn send(&self, event: Event) -> BoxFuture<'_, rdd_core::Result<()>>;
+}
+
+impl Catch {
+    pub fn with_store(config: CatchConfig, store: Arc<dyn CatchStore>) -> Arc<Self>;
+    pub fn with_dsn(config: CatchConfig) -> rdd_core::Result<Arc<Self>>; // feature http
+    pub fn scope<R>(&self, f: impl FnOnce(&mut Scope) -> R) -> R;
+    pub fn in_scope<F: Future>(&self, f: F) -> impl Future<Output = F::Output>;
+    pub fn capture<E: std::error::Error + 'static>(&self, error: &E) -> EventId;
+    pub fn capture_err(&self, error: &anyhow::Error) -> EventId;
+    pub fn capture_message(&self, level: Level, message: &str) -> EventId;
+    pub fn capture_event(&self, event: Event) -> EventId;
+    pub fn install_panic_hook(self: &Arc<Self>);
+}
+pub fn init(config: CatchConfig, store: Arc<dyn CatchStore>) -> rdd_core::Result<()>;
+pub fn catch<E: std::error::Error + 'static>(error: &E) -> EventId; // hub global
+pub fn catch_err(error: &anyhow::Error) -> EventId;
+pub fn capture_message(level: Level, message: &str) -> EventId;
+pub fn scope<R>(f: impl FnOnce(&mut Scope) -> R) -> R;
+pub fn install_panic_hook();
+
+impl CatchConfig {
+    pub fn from_env() -> Result<Self, CatchConfigError>;
+    pub fn dsn(self, dsn: Dsn) -> Self;
+    pub fn environment(self, environment: impl Into<String>) -> Self;
+    pub fn release(self, release: impl Into<String>) -> Self;
+    pub fn tag(self, key: impl Into<String>, value: impl Into<String>) -> Self;
+    pub fn sample_rate(self, rate: f64) -> Self;
+}
+
+impl Scope {
+    pub fn set_user(&mut self, id: impl Into<String>, email: Option<String>);
+    pub fn set_tag(&mut self, key: impl Into<String>, value: impl Into<String>);
+    pub fn set_extra(&mut self, key: impl Into<String>, value: serde_json::Value);
+    pub fn set_request(&mut self, request: RequestInfo);
+    pub fn add_breadcrumb(&mut self, breadcrumb: Breadcrumb);
+}
+
+impl Breadcrumb {
+    pub fn new(category: impl Into<String>, message: impl Into<String>) -> Self;
+    pub fn level(self, level: Level) -> Self;
+    pub fn data(self, key: impl Into<String>, value: impl Into<String>) -> Self;
+}
+
+impl SqlCatchStore {
+    pub fn new(adapter: Arc<dyn rdd_core::db::DbAdapter>) -> Self;
+    pub fn max_events(self, max: usize) -> Self;
+    pub const SCHEMA: &'static str;
+}
+
+impl CatchHttpConfig {
+    pub fn new() -> Self;
+    pub fn path(self, path: impl Into<String>) -> Self;
+    pub fn ui(self, ui: bool) -> Self;
+    pub fn public(self, public: bool) -> Self;
+    pub fn retention_hours(self, hours: u32) -> Self;
+    /// Clave pública y proyecto de la ingesta cuando no hay DSN en el hub.
+    pub fn ingest_key(self, public_key: impl Into<String>, project_id: impl Into<String>) -> Self;
+    /// Se ejecuta después de los globales; `Err` se responde como Problem Details.
+    pub fn authorize<F>(self, f: F) -> Self
+    where
+        F: Fn(&rdd_core::http::Request) -> rdd_core::Result<()> + Send + Sync + 'static;
+}
+```
+
+`rdd::catch(&err)` y `rdd::catch::catch(&err)` son la misma función: la fachada
+reexporta la función en la raíz, así que módulo y función conviven en espacios
+de nombres distintos. `capture` es genérica sobre el tipo concreto del error
+porque la huella depende de su nombre: recibir un `&dyn Error` borraría el tipo y
+todos los fallos acabarían en la misma incidencia. Un `anyhow::Error` no
+implementa `std::error::Error`, así que se captura con `catch_err`, que usa
+`"Error"` como tipo. Rust no tiene excepciones: la captura es explícita y el
+operador `?` no captura nada por su cuenta; el gancho de pánicos cubre lo que se
+escapa (§2.2).
+
+**No bloquea ni tumba la petición.** `catch` construye el evento
+(`Backtrace::force_capture`, scope, tags, `environment`, `release`), lo entrega
+al transporte en una tarea de Tokio y devuelve el `EventId` sin esperar la red
+ni el store. Un fallo del transporte o del webhook se registra con `tracing` y
+nunca se propaga. Sin `init`, las funciones globales son un no-op que devuelve
+`EventId::nil()` y no entra en pánico.
+
+**DSN.** `Dsn::parse` acepta `https://<public_key>@<host>[:puerto]/<ruta>/<project_id>`
+con ruta opcional; `http://` solo se acepta para un host local. La clave pública
+identifica la ingesta y se compara con el proyecto en tiempo constante. `Debug` y
+`Display` del DSN y de `Secret` redactan la clave. Con DSN, el transporte HTTP
+envía `POST {base}/api/{project_id}/store` con
+`x-rdd-catch-auth: RddCatch key=<public_key>`; sin DSN, el mismo proceso escribe
+en el store local.
+
+**Scope y precedencia.** Los tags se combinan `evento > scope > configuración`;
+el usuario, el `extra`, la petición y las breadcrumbs salen del scope. Las
+breadcrumbs se guardan en un anillo acotado (`max_breadcrumbs`, 32 por defecto).
+`in_scope` usa `tokio::task_local!`, de modo que dos peticiones concurrentes no
+comparten scope; `scope` restaura el valor anterior al salir del cierre.
+
+**Stack y agrupación.** El stack se captura con `std::backtrace::Backtrace`; una
+trama es `in_app` salvo que su archivo venga de `/.cargo/registry/`, `rustc/` o
+`library/`. La huella es el SHA-256 de `tipo|símbolo|culprit` recortado a 16
+hexadecimales, donde `culprit` es `archivo:línea` de la primera trama `in_app` o
+el mensaje si no hay tramas: dos ejecuciones del mismo error caen en la misma
+incidencia y dos errores distintos no.
+
+**Stores.** `SqlCatchStore::new(adapter)` es el store por defecto y trabaja sobre
+el puerto `DbAdapter` de §12, así que el mismo crate sirve con SQLite, PostgreSQL,
+MySQL, SQL Server o un backend documental/KV sin acoplarse a un driver. Usa dos
+tablas, `rdd_catch_events` y `rdd_catch_settings`, declara su DDL portable en
+`SqlCatchStore::SCHEMA` y guarda cada evento como JSON en `payload` más las
+columnas de diagnóstico (`occurred_at`, `level`, `environment`, `release`,
+`fingerprint`), que dejan la puerta abierta a una consulta nativa futura; `query`
+y `prune` leen la tabla y filtran/ordenan en memoria, y
+una fila ilegible se omite con `tracing` en vez de tumbar el dashboard. El tope
+de 10 000 eventos se controla al escribir y al podar; el DDL se aplica como
+migración del proyecto (`rdd migrate`), nunca al arrancar el servidor (RF-117).
+El DDL es el de `SqlCatchStore::SCHEMA`:
+
+```sql
+CREATE TABLE IF NOT EXISTS rdd_catch_events (
+    id          TEXT PRIMARY KEY NOT NULL,
+    occurred_at BIGINT NOT NULL,
+    level       TEXT NOT NULL,
+    environment TEXT,
+    release     TEXT,
+    fingerprint TEXT NOT NULL,
+    payload     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rdd_catch_settings (
+    id      TEXT PRIMARY KEY NOT NULL,
+    payload TEXT NOT NULL
+);
+```
+
+Las columnas que el store escribe como texto se declaran `TEXT` y no
+`VARCHAR(n)`: el codec de SQLite reconoce el tipo declarado por su nombre
+completo y `VARCHAR(64)` no está entre los admitidos, así que con precisión la
+tabla sería ilegible (RF-292).
+
+`MemoryCatchStore::new(max_events)` guarda como máximo 10 000 eventos por
+defecto, ordena por fecha descendente y aplica los filtros de `EventFilter`; es el
+store de los tests del crate y la referencia de semántica, sin persistencia.
+`RedisCatchStore` (feature `redis`)
+habla RESP2 sobre `tokio::net::TcpStream` y
+acepta `redis://[:contraseña@]host:puerto[/db]` con `AUTH` y `SELECT` opcionales.
+Los eventos viven en el ZSET `rddcatch:events` (miembro = evento JSON, score =
+milisegundos) y los ajustes en el HASH `rddcatch:settings`; usa `ZADD`,
+`ZRANGEBYSCORE` con `REV`/`LIMIT`, `ZCARD`, `ZREMRANGEBYSCORE`, `HGET`/`HSET` y
+`PING`. Comparte una conexión tras un `Mutex` y reintenta una vez por operación
+si la conexión cae. No hay clúster, Sentinel ni `rediss://` (§2.2).
+
+**Webhooks.** Los ajustes del store contienen `CatchSettings { webhooks,
+retention_hours }` y cada `Webhook` guarda `url`, `secret`, `enabled`,
+`min_level` y `environments`. Tras guardar un evento, cada webhook habilitado
+recibe un `POST` JSON con `x-rdd-catch-event` y
+`x-rdd-catch-signature: sha256=<HMAC-SHA256 del cuerpo>`; el tiempo límite es de
+5 s, sin reintentos ni cola durable, y un fallo solo se registra. La prueba del
+dashboard envía un evento sintético. `GET` de ajustes nunca devuelve el secreto:
+informa `has_secret` y un `PUT` con secreto vacío conserva el anterior.
+
+**Dashboard.** `CatchHttp::new(store, config)` recibe `CatchHttpConfig { path,
+ui, public, authorize, retention_hours }`; `authorize` protege el HTML y la API
+—por defecto cerrado— y la ingesta se autentica con el DSN. `AxumPlatform::catch`
+(feature `catch`) registra el subárbol con el mismo montaje fuera de tabla que
+`/mcp`, `/graphql` y `/api-docs` (RP-034). La UI es una app Vue
+3 + TypeScript + Tailwind + shadcn-vue + Lucide con el tema «oxide forge»,
+compilada con Vite a un único HTML embebido, sin CDN ni `eval` (ADR-35).
+
+| Método y ruta | Respuesta |
+|---|---|
+| `GET {path}` | HTML del dashboard; un Bearer pegado en el panel de conexión viaja en las llamadas de la API |
+| `GET {path}/api/overview?range=&environment=&release=` | Métricas agregadas: totales, incidencias únicas, usuarios afectados, proporción de errores/fatales, serie temporal por intervalo, niveles, top de incidencias, tags, entornos, releases y culprits |
+| `GET {path}/api/issues?range=&level=&environment=&release=&tag=&q=&limit=&offset=` | Incidencias agrupadas por huella con conteo, usuarios, primer/último evento y nivel |
+| `GET {path}/api/issues/:fingerprint` | Detalle: eventos del grupo, stack, breadcrumbs, tags, `extra`, petición y usuario |
+| `GET {path}/api/events/:id` | Evento completo |
+| `GET {path}/api/settings` · `PUT {path}/api/settings` | Webhooks y retención, con el secreto enmascarado |
+| `POST {path}/api/settings/webhooks/test` | Envía un evento de prueba a un webhook |
+| `POST {path}/api/:project_id/store` | Ingesta con `x-rdd-catch-auth`; responde `{"id": "..."}` |
+
+Cualquier otra ruta del subárbol responde 404 y un método no permitido 405 con
+`Allow`, ambos en Problem Details; el cuerpo se lee con el límite de la app
+(RF-017, RP-006). La UI tiene vistas de Resumen, Incidencias, Detalle, Webhooks y
+Ajustes, gráficos SVG en línea (área de eventos, barras por nivel y top de
+incidencias) y filtros por rango, entorno, release, nivel y texto.
+
+| ID | Requisito |
+|---|---|
+| RF-279 | El crate `rdd-catch` DEBE exponer `Catch`, `CatchConfig`, `Dsn`, `Scope`, `Event`, `Exception`, `StackFrame`, `Breadcrumb`, `RequestInfo`, `EventFilter`, `Level`, `EventId`, `CatchStore`, `CatchTransport`, `SqlCatchStore`, `MemoryCatchStore`, `CatchSettings`, `Webhook`, `CatchHttp`, `CatchHttpConfig` y `CatchConfigError`, y NO DEBE depender de plataformas, Tower, drivers de BD, del crate `redis` ni del SDK `sentry` (RA-026). `Secret` y el DSN NO DEBEN revelar la clave en `Debug` ni en `Display`. |
+| RF-280 | `Dsn::parse` DEBE aceptar `https://<public_key>@<host>[:puerto]/<ruta>/<project_id>` y `http://` solo para un host local; un DSN mal formado DEBE fallar el arranque con un error que no repita la clave. `CatchConfig` DEBE poder construirse por constructor o desde el entorno (`RDD_CATCH_DSN`, `RDD_CATCH_ENVIRONMENT`, `RDD_CATCH_RELEASE`, `RDD_CATCH_TAGS`, `RDD_CATCH_SAMPLE_RATE`), con precedencia **constructor > entorno > defecto no secreto**; sin DSN la captura escribe en el store local y con DSN envía a `POST {base}/api/{project_id}/store`. |
+| RF-281 | El `Scope` DEBE acumular usuario, tags, `extra`, `RequestInfo` y breadcrumbs, y `in_scope` DEBE aislarlo por tarea de Tokio sin filtrar valores entre peticiones concurrentes. Los tags del evento ganan sobre los del scope y estos sobre los de la configuración; el anillo de breadcrumbs respeta `max_breadcrumbs`; `environment` y `release` viajan en todos los eventos. |
+| RF-282 | `Catch::capture`, `capture_message` y `capture_event` DEBEN construir el evento y entregarlo al transporte **sin bloquear** al llamador ni propagar un error del transporte. Las funciones globales (`rdd::catch`, `catch_err`, `capture_message`, `scope`, `install_panic_hook`) DEBEN usar el hub inicializado con `init`; sin inicializar, DEBEN ser un no-op que devuelve `EventId::nil()` y no entra en pánico. `sample_rate` DEBE descartar eventos de forma determinista por semilla. |
+| RF-283 | El evento DEBE incluir un stack capturado con `Backtrace::force_capture`, marcar `in_app` las tramas de la app y calcular una huella estable de 16 hexadecimales sobre `tipo|símbolo|culprit`, de modo que el mismo error agrupe en la misma incidencia y errores distintos no se mezclen. La captura NO DEBE incluir cabeceras sensibles (`authorization`, `cookie`, `set-cookie`, `x-api-key`). |
+| RF-284 | `install_panic_hook` DEBE encadenar el gancho anterior, capturar un evento `Fatal` con el mensaje y el stack del pánico y dejar que el proceso siga el comportamiento del gancho previo; instalarlo dos veces NO DEBE duplicar eventos. |
+| RF-285 | `MemoryCatchStore` DEBE implementar `append`, `query`, `get`, `prune`, `settings` y `set_settings` con acceso concurrente seguro, tope de eventos (10 000 por defecto), orden descendente y los filtros de `EventFilter`; `prune` DEBE borrar por fecha y devolver cuántos quitó. |
+| RF-286 | `RedisCatchStore` (feature `redis`) DEBE conectar por `redis://[:contraseña@]host:puerto[/db]`, autenticar y seleccionar la base cuando el URL lo pida, guardar los eventos en el ZSET `rddcatch:events` y los ajustes en `rddcatch:settings`, aplicar los filtros con `ZRANGEBYSCORE`, podar con `ZREMRANGEBYSCORE` y reintentar una vez por operación ante un fallo de conexión. NO DEBE prometer clúster, Sentinel ni TLS, y DEBE poder compartir un `RedisClient` entre stores. |
+| RF-287 | El despacho de webhooks DEBE enviar un `POST` JSON por webhook habilitado tras guardar el evento, con `x-rdd-catch-event` y `x-rdd-catch-signature: sha256=<HMAC-SHA256>`, tiempo límite de 5 s y un solo intento; un fallo solo se registra. `GET` de ajustes NO DEBE devolver el secreto y un `PUT` con secreto vacío DEBE conservar el anterior; la prueba DEBE enviar un evento sintético. |
+| RF-288 | `CatchHttp` DEBE servir las rutas de §10.14 bajo `CatchHttpConfig::path` (por defecto `/rdd-catch`), ejecutar `prepare` y `authorize` con el mismo mapeo a Problem Details que los handlers, autenticar la ingesta con `x-rdd-catch-auth` comparando clave y proyecto en tiempo constante, responder 404/405 en Problem Details y respetar el límite de cuerpo (413). La plataforma NO DEBE interpretar el evento ni las métricas (RP-034). |
+| RF-289 | La UI del dashboard DEBE ser una app Vue 3 + TypeScript estricto + Tailwind + shadcn-vue + Lucide con el tema «oxide forge», compilada con Vite a un único HTML embebido con `include_str!`, sin CDN, `eval`, peticiones externas ni fuentes descargadas. DEBE ofrecer Resumen (totales, incidencias, usuarios, proporción de errores, serie temporal, niveles, top de incidencias y tags), Incidencias con filtros, Detalle con stack y breadcrumbs, Webhooks y Ajustes, con gráficos SVG en línea y el Bearer en `sessionStorage`. |
+| RF-290 | La fachada DEBE declarar `catch = ["dep:rdd-catch", "rdd-axum/catch"]`, `catch-redis = ["catch", "rdd-catch/redis"]` y `catch-webhook = ["catch", "rdd-catch/webhook"]`, y reexportar el modelo y el montaje como `rdd::catch`; la función `catch` DEBE reexportarse también en la raíz (`rdd::catch(&err)`). Activar `catch` sin `axum` DEBE ser un error de compilación claro (RP-012), y `rdd-catch` NO DEBE registrarse en `run_main` (RA-026). |
+| RF-291 | `example/todo-app --catch` DEBE inicializar el hub con `SqlCatchStore` sobre el adaptador de BD del demo (SQLite por defecto, o el motor de `DATABASE_URL`) y cambiar a `RedisCatchStore` solo cuando exista `REDIS_URL`; con `RDD_MEMORY` usa el `MemoryBackend` como adaptador. DEBE montar `/rdd-catch` protegido con el JWT de administración, añadir una breadcrumb por petición, capturar el error de `POST /catch-demo/fail` y documentar esa ruta en OpenAPI solo cuando `--catch` y `--openapi` estén activos. La suite K-01 a K-11 (§20) DEBE cubrirlo. |
+| RF-292 | `SqlCatchStore` DEBE implementar `CatchStore` sobre `Arc<dyn DbAdapter>` sin depender de ningún driver (RA-026), con las tablas de `SqlCatchStore::SCHEMA`, el evento serializado en `payload` y las columnas de filtro; `append` respeta el tope, `query` filtra, ordena y pagina, `get` devuelve el evento, `prune` borra por fecha y devuelve el conteo, y `settings`/`set_settings` usan la fila `default`. Una fila ilegible DEBE omitirse con `tracing` sin fallar la consulta. El mismo store DEBE funcionar con SQLite, PostgreSQL y los demás motores de §12 sin cambiar el crate. |
+
 ---
 
 ## 11. Sistema de middlewares
@@ -2578,7 +2846,13 @@ registra en `run_main`: la app compone el `Worker` y lo ejecuta junto al servido
 storage tampoco se monta ni se registra: la app lo usa desde sus services. Es
 `run_main` —el código que expande `#[rdd::main]`— y no un
 inicializador global, porque la fachada solo puede ejecutar código en el camino
-que ella misma genera, igual que RP-012 con la plataforma.
+que ella misma genera, igual que RP-012 con la plataforma. `catch` activa
+`rdd-catch` y `rdd-axum/catch`, y reexporta el modelo, `SqlCatchStore`,
+`MemoryCatchStore`, el hub, la función `catch` y el montaje como `rdd::catch`
+(RF-290); `catch-redis` añade `RedisCatchStore`/`RedisClient` y `catch-webhook`
+añade el despacho de webhooks con su cliente HTTP. `init` se llama desde la app,
+no desde `run_main`, porque necesita el store y la configuración que elige la
+app; el montaje `/rdd-catch` sí vive en `rdd-axum` (RP-034, RA-026).
 `register()` es idempotente y hace ambas cosas: `declare` para sus esquemas e
 `install` de su factoría.
 
@@ -3074,6 +3348,7 @@ se relaja.
 | RN-041 | Cada petición tiene un span con `request_id` (RF-101); los logs emitidos dentro del handler lo heredan. |
 | RN-042 | Al arrancar, la app DEBE registrar: dirección de escucha, backend de persistencia, módulos y rutas montadas. |
 | RN-043 | Métricas (Prometheus) y trazas distribuidas: fuera del alcance 0.x. |
+| RN-044 | La captura de errores es opcional (`rdd-catch`, §10.14): sin `init` no hay gancho ni store y la app se comporta igual. Capturar NO DEBE bloquear la petición ni cambiar su respuesta; un fallo del store o del webhook se registra y se descarta. El stack y las cabeceras redactadas son observabilidad, no telemetría de terceros: nada sale del proceso salvo los webhooks que la app configure. |
 
 ---
 
@@ -3236,6 +3511,29 @@ una entrada HTTP (§4.5).
 | U-06 | Precedencia constructor > entorno > defecto: un valor del constructor pisa la variable, una variable ausente con defecto no secreto usa el defecto y una variable secreta ausente falla nombrando la variable; `Secret` no muestra el valor en `Debug`; un endpoint `ftp://` se rechaza y `http://` solo se acepta de forma explícita | RF-275 |
 | U-07 | Round-trip contra emulador cuando `RDD_TEST_<PROVEEDOR>_URL` está definido: `put`, `head`, `get`, `delete` y `get` posterior devuelve `None`; sin la variable el caso se salta sin fallar | RF-272, RF-273, RF-274 |
 | U-08 | `example/todo-app --upload` con `UPLOAD_DRIVER=memory`: `POST /files` responde 201 con el id y conserva el tamaño y el tipo, `GET /files/:id` devuelve la metadata y `DELETE` responde 204 seguido de 404; el usuario B no lee ni borra el archivo de A; un cuerpo mayor que `UPLOAD_MAX_BYTES` responde 413; sin `--upload` las rutas no existen | RF-271, RF-275, RF-277, §26.13 |
+
+### Suite de captura de errores (`rdd-catch`)
+
+Los casos K-01 a K-06 y K-08 corren en proceso y sin red: usan `MemoryCatchStore`
+y un servidor HTTP local para el webhook. K-07 solo se ejecuta si existe
+`REDIS_URL` y se salta por defecto, igual que la suite de adaptadores (RF-181).
+K-11 ejercita `SqlCatchStore` sobre el `MemoryBackend` del núcleo, sin driver.
+K-09 y K-10 montan el dashboard con `rdd-axum` y lanzan el demo con SQLite; no
+añaden casos C: el montaje vive en la plataforma (§4.5, RP-034).
+
+| Caso | Verifica | Requisitos |
+|---|---|---|
+| K-01 | `Dsn::parse` acepta host, puerto, ruta y proyecto, rechaza un DSN mal formado y un `http://` remoto, y ni `Debug` ni el error repiten la clave; `CatchConfig` aplica constructor > entorno > defecto y `sample_rate` se acota a `[0, 1]` | RF-279, RF-280 |
+| K-02 | El scope acumula usuario, tags, `extra`, petición y breadcrumbs; `in_scope` aísla dos tareas concurrentes; los tags se combinan evento > scope > configuración y el anillo respeta `max_breadcrumbs` | RF-281 |
+| K-03 | `capture` devuelve un id, el evento llega al store sin bloquear, el stack marca `in_app` las tramas de la app y la huella es estable para el mismo error y distinta para otro; `authorization`/`cookie` quedan redactadas | RF-282, RF-283 |
+| K-04 | Sin `init`, `rdd::catch` es un no-op con `EventId::nil()` y no entra en pánico; `sample_rate = 0` descarta y `1` conserva; un transporte que falla no propaga el error al llamador | RF-282 |
+| K-05 | El gancho de pánicos captura un evento `Fatal` con mensaje y stack, respeta el gancho anterior e instalarlo dos veces no duplica el evento | RF-284 |
+| K-06 | `MemoryCatchStore`: `append` respeta el tope, `query` filtra por rango, nivel, entorno, release, tag y texto, ordena descendente y pagina; `get` devuelve el evento; `prune` borra por fecha y devuelve el conteo; dos tareas concurrentes no corrompen el store | RF-285 |
+| K-07 | Con `REDIS_URL`: `RedisCatchStore` guarda, consulta con filtros, lee y escribe ajustes y poda; un `RedisClient` compartido sirve a dos stores; sin la variable el caso se salta | RF-286 |
+| K-08 | El webhook recibe el `POST` con `x-rdd-catch-event` y una firma HMAC verificable, el plazo de 5 s corta al servidor lento sin afectar a la captura y `PUT` con secreto vacío conserva el anterior sin devolverlo en `GET` | RF-287 |
+| K-09 | `/rdd-catch` sin `authorize` responde 401 en Problem Details; con autorización sirve el HTML y las rutas de la API con las formas de §10.14; el HTML no tiene `src`/`href` externos ni `eval`; una ruta desconocida da 404, un método incorrecto 405 con `Allow` y un cuerpo mayor al límite 413; la ingesta acepta la clave correcta y rechaza la incorrecta o un proyecto ajeno | RF-288, RF-289, RP-034 |
+| K-10 | `example/todo-app --catch` captura el fallo de `POST /catch-demo/fail`, el dashboard autenticado lista la incidencia y su detalle, el webhook configurado recibe el evento, los eventos sobreviven a un reinicio del binario y sin `--catch` las rutas no existen; sin `REDIS_URL` el store es SQL sobre SQLite y con él Redis | RF-290, RF-291, RF-292, §26.14 |
+| K-11 | `SqlCatchStore` sobre `MemoryBackend`: `append` respeta el tope, `query` filtra, ordena y pagina, `get` devuelve el evento, `prune` borra por fecha y cuenta, `settings`/`set_settings` persisten y una fila con `payload` ilegible se omite sin fallar la consulta | RF-292 |
 
 ### Suite de rendimiento (`rdd-bench`)
 
@@ -3688,6 +3986,68 @@ configurado completa el round-trip (U-07) y sin él el caso se salta; no hay
 multiparte, URLs prefirmadas ni SDKs de nube; la suite U pasa completa y
 `cargo tree -p rdd-upload` cumple RA-025.
 
+### Fase 0.16 — Captura de errores y dashboard (`rdd-catch`)
+
+**Entrega:** crate neutral `rdd-catch` (modelo, DSN, scope, store SQL sobre el
+adaptador activo, stores de memoria y Redis, webhooks y dashboard), montaje
+`/rdd-catch` en `rdd-axum`, UI Vue + shadcn-vue embebida, features `catch`,
+`catch-redis` y `catch-webhook`, demo `--catch` y casos K-01 a K-11. El
+protocolo Envelope de Sentry, el SDK oficial, la simbolización y las alertas
+quedan explícitamente fuera (§2.2, ADR-35).
+
+- [x] `rdd-catch`: `Catch`, `CatchConfig`, `Dsn`, `Scope`, `Event`, `Exception`,
+      `StackFrame`, `Breadcrumb`, `RequestInfo`, `EventFilter`, `Level`,
+      `EventId`, `CatchStore`, `CatchTransport` y `CatchConfigError`; sin
+      plataformas, drivers ni SDK de Sentry (RF-279, RA-026)
+- [x] DSN con ruta y proyecto, redacción de la clave, configuración por
+      constructor o entorno y transporte local o HTTP (RF-280)
+- [x] Scope por tarea con usuario, tags, `extra`, petición y breadcrumbs, y
+      precedencia evento > scope > configuración (RF-281)
+- [x] Captura explícita que no bloquea ni propaga errores, hub global no-op y
+      muestreo determinista (RF-282)
+- [x] Stack con `Backtrace::force_capture`, tramas `in_app`, huella estable y
+      redacción de cabeceras sensibles (RF-283)
+- [x] Gancho de pánicos encadenado y captura `Fatal` idempotente (RF-284)
+- [x] `SqlCatchStore` sobre `Arc<dyn DbAdapter>` con `SCHEMA`, evento JSON,
+      tope, filtros, poda, ajustes y filas ilegibles omitidas; sin driver y
+      probado con `MemoryBackend` y con SQLite (RF-292)
+- [x] `MemoryCatchStore` con tope, filtros, paginación, poda y concurrencia
+      segura (RF-285)
+- [x] `RedisCatchStore` RESP2 sobre `tokio::net` con `AUTH`/`SELECT`, ZSET de
+      eventos, HASH de ajustes, poda y reconexión única (RF-286)
+- [x] Webhooks firmados con HMAC, plazo fijo, secreto enmascarado y prueba desde
+      el dashboard (RF-287)
+- [x] `CatchHttp` con las rutas de §10.14, ingesta por DSN en tiempo constante,
+      Problem Details, 404/405/413 y `authorize` (RF-288, RP-034)
+- [x] UI Vue 3 + TypeScript estricto + Tailwind + shadcn-vue + Lucide con el tema
+      «oxide forge», gráficos SVG, vistas y build a un único HTML embebido
+      (RF-289)
+- [x] Features de la fachada con re-export como `rdd::catch`, `rdd::catch(&err)`
+      en la raíz y sin registro en `run_main` (RF-290, RA-026)
+- [x] Demo `--catch`: store SQL sobre SQLite por defecto (o el motor de
+      `DATABASE_URL`), Redis con `REDIS_URL`, dashboard con el JWT de
+      administración, breadcrumb por petición, `POST /catch-demo/fail`,
+      migración `0004_catch.sql` y documentación condicional en OpenAPI
+      (§26.14, RF-291)
+- [x] Casos K-01 a K-09 y K-11 en `crates/rdd/tests/catch.rs` y K-10 en
+      `example/todo-app/tests/catch.rs` (RF-279 a RF-292)
+- [x] RA-026 verificada: `cargo tree -p rdd-catch` sin plataformas, drivers,
+      `redis` ni `sentry`, y `cargo tree -p rdd-axum -e features` /
+      `-p rdd-hyper -e features` sin `rdd-catch`
+- [x] Docs regenerados y `specVersion` a `0.15.1-draft`
+
+**Aceptación:** `rdd::catch(&err)` guarda un evento con stack, tags, entorno y
+release sin bloquear la petición; el mismo error agrupa en una incidencia y otro
+distinto no; un pánico genera un evento `Fatal` y el proceso sigue el gancho
+anterior; el dashboard autenticado muestra totales, serie temporal, niveles, top
+de incidencias y detalle con breadcrumbs; la ingesta rechaza una clave o un
+proyecto ajenos; un webhook configurado recibe el evento con firma verificable y
+su fallo no afecta a la captura; el store por defecto es SQL sobre el adaptador
+activo y los eventos persisten entre reinicios del demo con SQLite; con
+`REDIS_URL` el store es Redis; cambiar `DATABASE_URL` a otro motor no exige
+tocar `rdd-catch`; el HTML no tiene recursos externos; la suite K pasa completa y
+`cargo tree -p rdd-catch` cumple RA-026.
+
 ### Criterios transversales (todas las fases)
 
 - [ ] `cargo clippy -- -D warnings`, `cargo fmt --check` y `cargo test` en CI
@@ -3744,6 +4104,9 @@ Puntos que este documento **no puede afirmar** sin comprobarlos contra las versi
 | V28 | SQLite como cola durable: confirmar que la versión de SQLite empaquetada por `sqlx` 0.9 soporta `UPDATE … RETURNING` (3.35+), que WAL y `busy_timeout` se comportan igual en Windows y Linux con dos procesos, que la resolución del reloj basta para `run_at`/`lease_until` en milisegundos y que un trabajo sobrevive a un cierre abrupto (kill, no apagado ordenado). Verificar además que el índice único con `idempotency_key` nula permite varias filas y que `SqliteQueue` detecta la tabla ausente sin crear nada. | 0.14 | §10.12, RF-262, RF-263, RF-266 |
 | V29 | Cliente HTTP saliente con TLS: `hyper-rustls` 0.27 y `rustls` 0.23 con el proveedor `ring` y `webpki-roots` no están en el `Cargo.lock` actual (solo `rustls` por `sqlx`), así que hay que confirmar que se resuelven con la caché offline o descargarlos una vez antes de empezar la fase; comprobar el MSRV, que en Windows MSVC compila sin CMake/NASM (por eso `ring` y no `aws-lc-rs`), que el cliente legacy de `hyper-util` habla HTTP/1.1 con `http://` para MinIO y que no añade `Expect: 100-continue` ni bufferiza el cuerpo de forma inesperada. | 0.15 | §4.3, RF-272 a RF-274, ADR-34 |
 | V30 | Detalles de protocolo de las tres nubes: confirmar con los vectores oficiales la canonicalización exacta de GCS V4 (ámbito `auto`, cabeceras `x-goog-date`/`x-goog-content-sha256` y estilo path), la cadena `SharedKey` de Azure con la versión `x-ms-version` elegida y el tratamiento de `Content-Length: 0`, y el path-style de S3 contra MinIO/LocalStack. Verificar el formato de `ETag` y `Last-Modified` de cada proveedor, que un objeto de un solo `PUT` cubre el demo sin multiparte y que los emuladores (`minio`, `azurite`, `fake-gcs-server`) aceptan las firmas antes de publicar el crate. | 0.15 | §10.13, RF-272 a RF-274, ADR-34 |
+| V31 | Captura de stack en Rust: confirmar qué traen `Backtrace::force_capture` y su `Debug` en un build `--release` sin `debug = true` (símbolos, archivo, línea y columna), si la heurística `in_app` distingue bien `src/` de `/.cargo/registry/` en Windows y Linux, y cuánto cuesta capturar y formatear una pila por evento. Verificar también que RESP2 escrito a mano cubre el Redis del entorno (AUTH, SELECT, ZSET y reconexión) y que el dashboard sigue siendo legible con 10 000 eventos en memoria. | 0.16 | §10.14, RF-283, RF-285, RF-286, ADR-35 |
+| V32 | Dashboard de captura: medir el bundle Vue + shadcn-vue con gráficos SVG, comprobar que `vite-plugin-singlefile` no deja `src`/`href` externos, `eval` ni descargas de fuentes, que la CSP del sitio no rompe el HTML embebido, que el filtrado y la agrupación por huella responden con 10 000 eventos y que el `ZRANGEBYSCORE` con `LIMIT` no trae más de lo pedido. Verificar la comparación en tiempo constante de la clave del DSN y que un webhook lento no retrasa la captura. | 0.16 | §10.14, RF-287, RF-288, RF-289 |
+| V33 | Store SQL portable: confirmar que el DDL de `SqlCatchStore::SCHEMA` (VARCHAR/BIGINT/TEXT) se aplica sin cambios en SQLite, PostgreSQL y los motores futuros de §12, que `all()` + filtrado en memoria sigue respondiendo con 10 000 eventos, que el `save` por columnas del adaptador serializa el JSON sin perder caracteres y que los motores documentales/KV no necesitan el DDL. Medir el coste de `prune` fila a fila y confirmar que cambiar `DATABASE_URL` no exige compilar `rdd-catch` de otra forma. | 0.16 | §10.14, RF-292, §12.1, ADR-35 |
 
 ---
 
@@ -3785,6 +4148,7 @@ Puntos que este documento **no puede afirmar** sin comprobarlos contra las versi
 | ADR-32 | **Los archivos estáticos se sirven desde el disco con un crate neutral y montaje en la plataforma; sin *hot reload* ni empaquetado.** `rdd-static` resuelve la ruta, valida el traversal, elige MIME y caché, aplica índice y SPA y devuelve una respuesta de `rdd_core::http`; `AxumPlatform::static_files` (feature `static-files`) lee el cuerpo, ejecuta `prepare` y traduce la respuesta. El archivo se lee en cada petición: el servidor sirve siempre lo que hay en disco y el navegador recarga, sin vigilar directorios ni reiniciar el proceso. | (a) `tower_http::services::ServeDir` en `rdd-axum`; (b) embeber el directorio en el binario (`include_dir`/`rust-embed`); (c) un watcher/HMR de desarrollo en el framework; (d) un bundler propio que minifique y huellé los assets. | (a) ata la funcionalidad a una plataforma y a Tower, rompe RA-023/ADR-11 y no cubre `rdd-hyper`; además deja la seguridad de rutas y la política de caché fuera del contrato. (b) obliga a recompilar para cambiar un CSS y contradice la petición de servir archivos del proyecto; los únicos embebidos siguen siendo las dos UIs del framework. (c) es una herramienta de desarrollo que §2.2 mantiene fuera: añade un watcher, un canal de recarga y más superficie sin mejorar el contrato de servir archivos. (d) convierte al framework en un bundler ajeno a su alcance. La lectura en tiempo de petición hace que el cambio en disco se vea sin reiniciar, que es el único «recargar» que se promete. |
 | ADR-33 | **Colas durables sobre SQLite con un puerto neutral; Redis después.** `rdd-jobs` define `Queue`, `Job`, `Worker` y `InMemoryQueue` con entrega at-least-once, *lease* de visibilidad, reintentos con espera exponencial, *dead-letter* e idempotencia de encolado; `SqliteQueue` (feature `jobs` de `rdd-sqlite`) persiste en una tabla versionada por migración y reserva con una sola sentencia atómica. La app compone el worker y lo ejecuta con el mismo `ShutdownSignal` del servidor; Redis o un broker entran después por el mismo puerto sin tocar la app. | (a) Redis como backend de colas desde el inicio; (b) solo `InMemoryQueue`, sin durabilidad; (c) un broker externo (NATS/Kafka/RabbitMQ); (d) un crate de colas de terceros atado a `sqlx` o a un motor. | El usuario pidió empezar por SQLite sin perder el foco de Redis: SQLite ya es el adaptador local por defecto, no añade infraestructura y da durabilidad real, mientras el puerto deja Redis como siguiente adaptador. (b) pierde los trabajos al reiniciar y no sirve para el demo. (c) contradice §2.2 y P1: un broker es la primera fila del fuera de alcance y no hace falta para una app de un proceso. (d) ata la semántica al driver elegido, repite el problema que RA-014 evita con `DbAdapter` y deja la idempotencia, el lease y el dead-letter fuera del contrato. La entrega es at-least-once porque prometer exactly-once sobre un lease sería mentir: el handler idempotente y la `idempotency_key` son la mitigación honesta. |
 | ADR-34 | **Storage de objetos con un puerto neutral y firmas propias; sin SDKs de nube.** `rdd-upload` define `ObjectStorage` (`put`/`get`/`head`/`delete`), `ObjectKey`, `Secret` y `MemoryStorage`, y tres adaptadores REST sobre un único cliente `hyper` + `hyper-rustls`: S3 con SigV4, Azure Blob con `SharedKey` y GCS XML con claves HMAC de interoperabilidad y V4. Cada adaptador se configura por constructor o por entorno, con precedencia constructor > entorno > defecto no secreto. La app usa el puerto desde sus services; el framework no monta rutas, no conoce credenciales y no monta multiparte ni URLs prefirmadas. | (a) SDKs oficiales (`aws-sdk-s3`, `azure_storage_blobs`, `google-cloud-storage`); (b) un crate por proveedor; (c) `reqwest` u `object_store` como transporte; (d) montar `/upload` en `rdd-axum`; (e) URLs prefirmadas y multiparte desde el inicio. | (a) no estaban en la caché offline al planificar la fase, arrastran tres stacks HTTP/TLS, tres modelos de error y versiones que el workspace no controla; el puerto solo necesita cuatro operaciones REST. (b) triplicaría el transporte, la política de claves y los errores, que son la mayor parte del crate; las tres nubes comparten el modelo de objeto y dos de ellas la firma V4. (c) ataría el TLS y el cliente a una dependencia ajena y no ahorra el firmado, que es lo específico. (d) rompería RA-025/ADR-11: el storage es una dependencia de salida, no una entrada HTTP, y la app decide el controlador, la clave y los permisos; además `rdd-hyper` no podría usarlo. (e) exige multiparte, reanudación y una superficie de autorización que no cabe en la fase; el `PUT` único con el cuerpo en memoria cubre el caso de la app y deja la puerta abierta sin prometerlo. GCS se limita a claves HMAC porque una cuenta de servicio exigiría firmar JWT RS256 y canjear un token OAuth2, otro protocolo que no aporta al puerto. |
+| ADR-35 | **Captura de errores propia, con modelo e ingesta neutrales y dashboard embebido; sin Sentry.** `rdd-catch` replica la experiencia que pide el usuario (DSN, `environment`, `release`, `tags`, `scope`, breadcrumbs, stack y agrupación) con tipos propios: `Catch` captura de forma explícita y no bloqueante, el gancho de pánicos cubre lo que se escapa, `CatchStore` abstrae la persistencia (`SqlCatchStore` por defecto sobre el `DbAdapter` activo, `MemoryCatchStore` para tests y `RedisCatchStore` con RESP2 escrito a mano), `CatchHttp` sirve la ingesta por DSN y las métricas, y `rdd-axum` monta `/rdd-catch` con una UI Vue 3 + shadcn-vue del tema «oxide forge» compilada a un HTML embebido. | (a) SDK oficial `sentry` y su servidor; (b) `sentry` como cliente contra un rdd-catch propio; (c) un crate nuevo por store; (d) dashboard con Grafana/Prometheus; (e) protocolo Envelope completo. | (a) exige un servicio externo con cuentas, DSN y red que contradice el despliegue local del framework y no se puede probar sin infraestructura; además el usuario pide el dashboard dentro de la app. (b) ata el modelo, el transporte y las versiones al SDK y obliga a hablar Envelope aunque el servidor sea propio. (c) duplica el modelo y el dashboard por cada store; el puerto de seis operaciones y el `DbAdapter` del núcleo mantienen SQL como store por defecto y dejan Redis como adaptador opcional, sin elegir un driver dentro de `rdd-catch`. (d) es infraestructura y UI ajenas al tema del proyecto, y §2.2 mantiene fuera las métricas Prometheus. (e) la compatibilidad con clientes Sentry no la pidió nadie y multiplica la superficie; un JSON propio autenticado con la clave del DSN cubre la captura entre procesos y deja el Envelope como extensión futura. El store SQL no consulta con `WHERE`: el puerto mínimo del núcleo solo ofrece `all()`, así que filtra en memoria y el DDL se aplica como migración; es suficiente para 10 000 eventos y deja la consulta SQL nativa como optimización futura (⚠️ V33). Redis se habla a mano porque el crate `redis` no estaba en la caché offline y el store solo usa siete comandos; `rediss://`, Sentinel y el clúster quedan fuera (⚠️ V31, V32). |
 
 ---
 
@@ -3826,6 +4190,8 @@ Puntos que este documento **no puede afirmar** sin comprobarlos contra las versi
 | 0.10.3-draft | 2026-11-11 | **El montaje de `/graphql` se configura por entorno.** Petición del usuario: ver dónde se configuran `path`, `explorer`, `public_explorer` y `max_depth`. (1) **§26.9**: el bloque `--graphql` de `main.rs` consume `config/graphql_config.rs`, que expone `GRAPHQL_PATH`, `GRAPHQL_EXPLORER`, `GRAPHQL_PUBLIC_EXPLORER` y `GRAPHQL_MAX_DEPTH` con los valores que antes estaban fijos; el demo mantiene el explorer público para G-09 y en producción se desactiva con `GRAPHQL_EXPLORER=false` o se protege con `GRAPHQL_PUBLIC_EXPLORER=false`. (2) El README del demo documenta las cuatro variables y el listado de argumentos del binario (`--mcp`, `--mcp-http`, `--graphql` y `--explorer-token`), y la guía de la CLI documenta `rdd run --memory` y el reenvío tras `--`. El documento sube a `0.10.3-draft`. |
 | 0.9.0-draft | 2026-11-11 | **GraphQL opcional (`/graphql`): consultas, mutaciones, suscripciones y explorer.** Petición del usuario. Se resuelve con un motor propio, macros y SSE, por las mismas razones de portabilidad que MCP. (1) **§2.1/§2.2**: GraphQL sale de la lista de exclusiones y entra como fase 0.10 opcional, sobre el mismo `HttpApp` y el mismo contenedor; siguen fuera SDL, directivas propias, interfaces, uniones, enums, `@defer`/`@stream`, batching, consultas persistidas y el subprotocolo `graphql-transport-ws`. (2) **§4.1/§4.2/§4.3**: entra `rdd-graphql` con dependencias neutrales (`rdd-core`, `serde`, `serde_json`, `bytes`, `tokio`, `tokio-util`, `tracing`, `thiserror`, `anyhow`); `rdd-axum` gana la feature `graphql`; nueva **RA-021** (la dependencia va en una sola dirección, el motor no arrastra plataformas ni WebSocket y `rdd-hyper` no arrastra `rdd-graphql`). (3) **§4.4**: nuevas **RP-030** (el montaje `/graphql` ejecuta `prepare`, no interpreta el documento y se prueba con G-01 a G-09) y **RP-031** (el stream SSE sale del motor y la plataforma solo lo vuelca; desconectar cancela; sin reintento ni WebSocket). **§4.5**: la suite G no añade casos C. (4) **§8.7**: diagnósticos **RDD0501** (tipo o firma no soportada) y **RDD0502** (nombre duplicado o reservado). (5) **§10.9 nuevo**: `Schema`, `SchemaBuilder`, `GraphqlContext`, `GraphqlRequest`, `GraphqlStream`, `GraphqlHttp`, `GraphqlHttpConfig`, `GraphqlHttpResponse`, `SseStream` y `AxumPlatform::graphql`, con el subconjunto del documento, la forma de `errors`, la introspección, el formato `graphql-sse` y **RF-233 a RF-244** (montaje y choque de rutas; POST/GET con su tabla de estados; subconjunto del documento con `max_depth`; validación, ejecución y burbujeo de `null`; introspección; SSE con `next`/`complete` y cancelación; `authorize` e identidad por `ext`/`get`/`resolve`; macros con RDD0501/RDD0502; explorer embebido con CSP; configuración; feature de la fachada; validación del esquema y errores internos). (6) **§12.6**: feature `graphql = ["dep:rdd-graphql", "rdd-axum/graphql"]` y re-export como `rdd::graphql`. (7) **§20**: suite G-01 a G-09 contra el motor y un servidor real. (8) **§21**: fase 0.10 con aceptación de dos usuarios, 401 en explorer y suscripción, explorer sin red, SSE y errores con `locations`/`path`. (9) **§22**: **V22** (clientes GraphQL reales e introspección/GET/SSE) y **V23** (expansión de macros y coste de `max_depth`). (10) **§23**: **ADR-26** (motor propio), **ADR-27** (macros en vez de SDL), **ADR-28** (suscripciones solo por SSE) y **ADR-29** (explorer propio embebido). (11) **§26.9**: el demo monta `/graphql` con JWT, un esquema sobre los casos de uso, una suscripción sobre `TaskFeed` filtrada por dueño y el explorer. |
 | 0.14.0-draft | 2026-11-13 | **Subida de archivos (`rdd-upload`) para AWS S3, Azure Blob y GCS.** Petición del usuario: un módulo de subida con los tres adaptadores, configurable por constructor o por entorno. (1) **§2.1/§2.2**: la subida entra como fase 0.15 opcional; se excluyen multiparte, reanudación, URLs prefirmadas, listado y administración de buckets, identidades de nube (IMDS, managed identity, OAuth2/ADC), SDKs oficiales y reintentos automáticos. (2) **§4.1/§4.2/§4.3**: entra `rdd-upload` (neutral: `rdd-core`, `bytes`, `tokio`, `tracing`, `anyhow`, `thiserror` y `percent-encoding` para codificar `ObjectKey`; con las features de nube, `hyper`/`hyper-util` como **cliente**, `hyper-rustls` con `rustls` y `webpki-roots`, `http`, `http-body-util`, `hmac`, `sha2`, `hex`, `base64` y `chrono`); nueva **RA-025** (sin plataformas, Tower, drivers ni SDKs, y ninguna plataforma arrastra `rdd-upload`). (3) **§10.13 nuevo**: puerto `ObjectStorage` (`put`/`get`/`head`/`delete`), `ObjectKey` con traversal bloqueado, `ObjectMeta`, `PutOptions`, `StoredObject`, `Secret` redactado, `MemoryStorage`, `S3Storage`/`S3Config`, `AzureBlobStorage`/`AzureBlobConfig` y `GcsStorage`/`GcsConfig`, las tablas de variables `AWS_*`/`AZURE_STORAGE_*`/`GCS_*`, la precedencia constructor > entorno > defecto no secreto y el protocolo de firma de cada nube; **RF-269 a RF-277**. (4) **§12.6**: features `upload`, `upload-aws`, `upload-azure` y `upload-gcs` con re-export como `rdd::upload`, sin montaje en el router ni en `run_main`. (5) **§20**: suite U-01 a U-08 (memoria, claves, vectores de firma, configuración, emuladores opcionales y demo). (6) **§21**: fase 0.15 con aceptación de vectores, precedencia, secretos, demo y RA-025. (7) **§22**: **V29** (cliente `hyper-rustls`/`rustls` con `ring` fuera del lockfile actual) y **V30** (canonicalización exacta de las tres firmas y validación con emuladores). (8) **§23**: **ADR-34** (puerto neutral y firmas propias, sin SDKs; se descartan SDKs, un crate por proveedor, `reqwest`/`object_store`, montar `/upload` y prefirmadas/multiparte desde el inicio). (9) **§26.2/§26.13**: el demo gana `--upload`, el módulo `files`, `config/upload_config.rs`, `UPLOAD_DRIVER`/`UPLOAD_MAX_BYTES` y las rutas `POST/GET/DELETE /files` con aislamiento por dueño. (10) **RF-054/RF-278**: la lista de extractores gana `Bytes` para el cuerpo binario en memoria, que es lo que necesita `POST /files`; la respuesta binaria no entra en esta fase. El documento sube a `0.14.0-draft`. |
+| 0.15.0-draft | 2026-11-14 | **Captura de errores estilo Sentry (`rdd-catch`) con dashboard, Redis y webhooks.** Petición del usuario: un módulo de captura con DSN, tags, scopes, versión y entorno, dashboard `/rdd-catch` con métricas y gráficos, webhooks de salida, SQLite como store por defecto —sin cerrar los demás adaptadores de BD— y Redis configurable por conexión o instancia. (1) **§2.1/§2.2**: la captura entra como fase 0.16 opcional; se excluyen el protocolo Envelope y el SDK/servidor de Sentry, source maps y simbolización, alertas/equipos/cuentas, rendimiento/trazas/replay/feedback, Redis Cluster/Sentinel/`rediss://`, la entrega garantizada de webhooks y la captura automática de excepciones del lenguaje. (2) **§4.1/§4.2/§4.3**: entra `rdd-catch` (neutral: `rdd-core`, `serde`, `serde_json`, `bytes`, `tokio`, `tracing`, `anyhow`, `thiserror`, `uuid`, `sha2`, `hex`; con `redis`, el cliente RESP propio; con `http`/`webhook`, el cliente `hyper` + `hyper-rustls`); `rdd-axum` gana la feature `catch`; nuevas **RA-026** (dirección única, sin plataformas, Tower, drivers ni SDK de Sentry) y **RP-034** (el montaje `/rdd-catch` ejecuta `prepare`, no interpreta el evento y se prueba con K-09/K-10). (3) **§10.14 nuevo**: `Catch`, `Dsn`, `CatchConfig`, `Scope`, `Event`, `Exception`, `StackFrame`, `Breadcrumb`, `RequestInfo`, `EventFilter`, `Level`, `EventId`, `CatchStore`, `CatchTransport`, `SqlCatchStore`, `MemoryCatchStore`, `RedisCatchStore`, `CatchSettings`, `Webhook`, `CatchHttp` y `CatchHttpConfig`; la captura no bloqueante, el DSN y su ingesta, la precedencia del scope, el stack y la huella, el store SQL sobre el `DbAdapter` activo con su `SCHEMA`, los stores de memoria y Redis, los webhooks firmados, las rutas y métricas del dashboard; **RF-279 a RF-292**. (4) **§12.6**: features `catch`, `catch-redis` y `catch-webhook` con re-export como `rdd::catch` y `rdd::catch(&err)` en la raíz, sin registro en `run_main`. (5) **§19**: **RN-044** (la captura es opcional, no bloquea ni cambia la respuesta y nada sale del proceso salvo los webhooks configurados). (6) **§20**: suite K-01 a K-11 (DSN, scope, captura, pánicos, store SQL, stores Memory/Redis, webhooks, dashboard con `authorize`, ingesta y demo). (7) **§21**: fase 0.16 con aceptación de captura, agrupación, dashboard, ingesta, webhook, Redis opcional y RA-026. (8) **§22**: **V31** (stack y `in_app` en release, coste de la captura, RESP2 y 10 000 eventos), **V32** (bundle y CSP del dashboard, filtros, comparación del DSN y webhook lento) y **V33** (DDL portable, filtrado en memoria del store SQL y cambio de motor sin recompilar). (9) **§23**: **ADR-35** (modelo e ingesta propios con dashboard embebido, sin SDK ni servidor de Sentry; store SQL sobre el adaptador activo como opción por defecto y Redis RESP a mano; se descartan Envelope, Grafana/Prometheus y un crate por store). (10) **§26.2/§26.14**: el demo gana `--catch`, `config/catch_config.rs`, `migrations/0004_catch.sql`, el store SQL sobre su SQLite por defecto, Redis con `REDIS_URL`, `RDD_CATCH_*`, el dashboard con el JWT de administración, la breadcrumb por petición y `POST /catch-demo/fail` documentado solo con `--openapi`. El documento sube a `0.15.0-draft`. |
+| 0.15.1-draft | 2026-11-14 | **Cierre de la fase 0.16: K-10 sobre el binario real y dos defectos que solo la prueba de extremo a extremo detectó.** (1) **§26.14**: `example/todo-app/tests/catch.rs` levanta `--catch --openapi` sobre un SQLite temporal con `0001`, `0002` y `0004`, comprueba 401/403 y el HTML del dashboard, captura el 500 de `/catch-demo/fail`, lista la incidencia con huella, el detalle con excepción y breadcrumbs, el overview, un webhook firmado y verificado con HMAC por cuenta propia, la ingesta 401/401/200, la persistencia tras reiniciar el binario, el arranque fallido sin `0004_catch.sql` y los 404 sin `--catch`. (2) **§10.14/RF-292**: el DDL de `SqlCatchStore::SCHEMA` declaraba `VARCHAR(64)` y el códec de SQLite reconoce el tipo declarado completo, así que toda lectura fallaba y el dashboard respondía 500; las columnas de texto pasan a `TEXT`. (3) **§10.14/RF-283**: `capture` y `catch` pasan a ser genéricas sobre `E: Error + 'static` y se añade `capture_err` para `anyhow::Error`; con `&dyn Error` el tipo se borraba y dos errores distintos compartían huella. (4) **§10.14**: `CatchHttpConfig` documenta `ui` e `ingest_key`. (5) **§26.14**: los snippets pasan a ser el código real —`catch_err`, la breadcrumb dentro de `in_scope`, el montaje con `platform.catch`, el `ping` de Redis al arrancar y las variables `RDD_CATCH_PUBLIC_KEY`/`RDD_CATCH_PROJECT`—. El documento sube a `0.15.1-draft`. |
 
 ---
 
@@ -4019,9 +4385,11 @@ este ejemplo es el punto de partida, no al revés.
 
 ### 26.2 Estructura
 
-El árbol de §5 con tres módulos: `tasks`, el que genera el CLI, `users`, añadido
-con `rdd g module users` y completado a mano, y `files`, añadido para `--upload`
-(§26.13). El nombre es `users` para que el agregado salga `User` por la regla de
+El árbol de §5 con cuatro módulos: `tasks`, el que genera el CLI, `users`, añadido
+con `rdd g module users` y completado a mano, `files`, añadido para `--upload`
+(§26.13), y `catch_demo`, un módulo mínimo para el fallo de `--catch` (§26.14).
+El nombre
+es `users` para que el agregado salga `User` por la regla de
 singularización (RF-005); su controller publica `/auth/register`, `/auth/login` y
 `/users/me`.
 
@@ -4035,9 +4403,11 @@ example/todo-app/
 ├── migrations/
 │   ├── 0001_tasks.sql          # lo genera el CLI (RF-192)
 │   ├── 0002_users.sql          # lo añade el demo
-│   └── 0003_jobs.sql           # tabla de la cola, DDL de SqliteQueue::SCHEMA (§26.12)
+│   ├── 0003_jobs.sql           # tabla de la cola, DDL de SqliteQueue::SCHEMA (§26.12)
+│   └── 0004_catch.sql          # tablas del store SQL, DDL de SqlCatchStore::SCHEMA (§26.14)
 ├── src/
 │   ├── config/
+│   │   ├── catch_config.rs      # DSN, entorno, release, tags y store SQL/Redis de --catch (§26.14)
 │   │   ├── explorer_config.rs  # identidad del Bearer de preview (§26.9)
 │   │   ├── graphql_config.rs   # ruta, explorer y max_depth (§26.9)
 │   │   ├── jobs_config.rs      # concurrencia, lease y reintentos del worker (§26.12)
@@ -4053,6 +4423,7 @@ example/todo-app/
 │   │   └── subscription.rs
 │   ├── middleware/             # transversal de la app, no es un módulo
 │   │   ├── mod.rs
+│   │   ├── catch_breadcrumb.rs  # breadcrumb por petición para --catch (§26.14)
 │   │   ├── jwt.rs              # JwtMiddleware: identifica, no rechaza
 │   │   ├── require_auth.rs     # RequireAuth: 401 si no hay sesión
 │   │   ├── require_mcp.rs      # authorize(&Request) para /mcp y /api-docs
@@ -4061,6 +4432,7 @@ example/todo-app/
 │   ├── modules/
 │   │   ├── users/              # las cuatro capas de §5
 │   │   ├── files/              # las cuatro capas de §5, para --upload (§26.13)
+│   │   ├── catch_demo/         # solo presentation/: POST /catch-demo/fail (§26.14)
 │   │   └── tasks/              # el del CLI, con los guards puestos
 │   │       └── presentation/
 │   │           ├── task_feed.rs     # canal /ws/tasks (§26.7)
@@ -4074,6 +4446,7 @@ example/todo-app/
 │   └── main.rs
 └── tests/
     ├── acceptance.rs           # 401, 403, 429 y preflight
+    ├── catch.rs                # K-10: el binario con --catch (§26.14)
     ├── graphql.rs              # G-09: el binario con --graphql
     ├── jobs.rs                 # J-08: el binario con --worker
     ├── mcp_stdio.rs            # M-09: el binario con --mcp
@@ -5148,3 +5521,209 @@ recibe 404 al leer o borrar el archivo de A, que `DELETE` responde 204 y el
 `GET` posterior 404, que un cuerpo mayor que `UPLOAD_MAX_BYTES` responde 413 y
 que sin `--upload` las tres rutas no existen. La lectura y el borrado reales del
 objeto se cubren en U-01 y, con emulador, en U-07.
+
+### 26.14 Captura de errores del demo
+
+`example/todo-app --catch` inicializa el hub de §10.14, instala el gancho de
+pánicos y monta el dashboard en `/rdd-catch`. El modo se acumula con `--graphql`,
+`--openapi`, `--static`, `--worker` y `--upload`; el binario suma las tres
+features de captura para que `REDIS_URL` decida el store en tiempo de ejecución:
+
+```toml
+rdd = { workspace = true, features = ["socket", "mcp", "mcp-http", "graphql", "openapi", "static-files", "jobs-sqlite", "upload-aws", "upload-azure", "upload-gcs", "catch", "catch-redis", "catch-webhook"] }
+```
+
+Sin `REDIS_URL` los eventos viven en `SqlCatchStore`, que usa el **mismo
+adaptador de BD que la app**: SQLite por defecto y, si `DATABASE_URL` apunta a
+PostgreSQL u otro motor de §12, ese motor sin tocar `rdd-catch`. Así el
+dashboard y la captura comparten base y los eventos sobreviven a un reinicio.
+Con `REDIS_URL` el store es `RedisCatchStore` y el dashboard puede apuntar a la
+misma instancia desde otro proceso; con `RDD_MEMORY` el adaptador es el
+`MemoryBackend` del núcleo y el store SQL vive solo en memoria, igual que el
+resto de la app. La migración `migrations/0004_catch.sql` crea las dos tablas
+con el DDL de `SqlCatchStore::SCHEMA`; si faltan, el arranque de `--catch` falla
+con un error que nombra la migración. La inicialización ocurre antes de abrir el
+socket: un DSN mal formado, una conexión Redis rechazada o una tabla ausente
+fallan el arranque (RF-119).
+
+La política sale de `config/catch_config.rs`, que recibe el adaptador ya
+conectado:
+
+```rust
+// config/catch_config.rs — store y configuración de `--catch` (§10.14, §26.14)
+use std::sync::Arc;
+
+use rdd::catch::{CatchConfig, CatchStore, RedisCatchStore, RedisClient, SqlCatchStore};
+use rdd::db::DbAdapter;
+use rdd::{Error, Result};
+
+pub async fn load(
+    adapter: Arc<dyn DbAdapter>,
+) -> Result<(CatchConfig, Arc<dyn CatchStore>)> {
+    let config = CatchConfig::from_env().map_err(|err| Error::Internal(err.into()))?;
+    if let Some(url) = super::env_opt("REDIS_URL") {
+        let client = RedisClient::connect(&url).map_err(|err| Error::Internal(err.into()))?;
+        let store = RedisCatchStore::new(client).map_err(|err| Error::Internal(err.into()))?;
+        // Una instancia caída se descubre al arrancar, no en la primera captura.
+        store
+            .ping()
+            .await
+            .map_err(|err| Error::Internal(err.into()))?;
+        return Ok((config, Arc::new(store)));
+    }
+    let max = super::env_or("CATCH_MAX_EVENTS", "10000")
+        .parse()
+        .unwrap_or(10_000);
+    let store = SqlCatchStore::new(adapter).max_events(max);
+    // Sin las tablas, el arranque falla aquí y no en la primera petición.
+    store.settings().await.map_err(|err| {
+        Error::internal(anyhow::anyhow!(
+            "store SQL de rdd-catch no disponible ({err}): aplica migrations/0004_catch.sql"
+        ))
+    })?;
+    Ok((config, Arc::new(store)))
+}
+```
+
+| Variable | Por defecto | Efecto |
+|---|---|---|
+| `DATABASE_URL` | `sqlite://todo-app.db` | Motor del store SQL: SQLite, PostgreSQL o cualquier adaptador de §12 |
+| `REDIS_URL` | — | Con valor, `RedisCatchStore` en `redis://[:contraseña@]host:puerto[/db]`; sin él, store SQL |
+| `CATCH_MAX_EVENTS` | `10000` | Tope del store SQL o en memoria; con Redis lo impone `RDD_CATCH_RETENTION_HOURS` |
+| `RDD_CATCH_DSN` | — | Opcional; con DSN los eventos viajan a `POST {base}/api/{project_id}/store` y el dashboard local solo ve los que reciba su ingesta |
+| `RDD_CATCH_ENVIRONMENT` | `development` | Entorno de todos los eventos |
+| `RDD_CATCH_RELEASE` | versión del binario | Release de todos los eventos |
+| `RDD_CATCH_TAGS` | — | Tags globales `clave=valor,clave=valor` |
+| `RDD_CATCH_SAMPLE_RATE` | `1.0` | Muestreo determinista acotado a `[0, 1]` |
+| `RDD_CATCH_RETENTION_HOURS` | `720` | Retención que el dashboard usa al podar y al crear los ajustes |
+| `RDD_CATCH_PUBLIC_KEY` | `todo-app-public` | Clave pública de la ingesta cuando no hay DSN |
+| `RDD_CATCH_PROJECT` | `todo-app` | Proyecto de la ingesta cuando no hay DSN |
+
+`main.rs` inicializa el hub, registra la breadcrumb por petición y monta el
+dashboard protegido por el JWT de administración:
+
+El adaptador se resuelve una vez y se comparte entre la app y la captura, para
+que no haya dos conexiones ni dos motores distintos:
+
+```rust
+// main.rs — un adaptador para la app y para `--catch` (§26.14)
+let adapter: Arc<dyn DbAdapter> = if std::env::var("RDD_MEMORY").is_ok() {
+    Arc::new(rdd::db::MemoryBackend::new())
+} else {
+    rdd::db::connect(&config::database_config::url()).await?
+};
+let app = App::new()
+    // ... CORS, JWT, RateLimit, módulos y montajes ...
+    .adapter(Arc::clone(&adapter));
+```
+
+```rust
+// main.rs — `--catch` (§10.14, §26.14)
+if std::env::args().skip(1).any(|arg| arg == "--catch") {
+    let (config, store) = config::catch_config::load(Arc::clone(&adapter)).await?;
+    rdd::catch::init(config, Arc::clone(&store))?;
+    rdd::catch::install_panic_hook();
+    let (key, project) = config::catch_config::ingest_key();
+    let dashboard = rdd::catch::CatchHttp::new(store, rdd::catch::CatchHttpConfig::new()
+        .ingest_key(key, project)
+        .authorize(|req: &rdd::http::Request| match req.ext::<Session>() {
+            Some(session) if session.role.satisfies(Role::Admin) => Ok(()),
+            Some(_) => Err(Error::Forbidden),
+            None => Err(Error::Unauthorized),
+        }));
+    platform = platform.catch(dashboard);
+    mounted = true;
+    app = app
+        .middleware(middleware::catch_breadcrumb::CatchBreadcrumbs)
+        .module(modules::catch_demo::module());
+}
+```
+
+`JwtMiddleware` es global (§26.4), así que cuando `prepare` llega a `authorize`
+la `Session` ya está en las extensiones: un visitante sin Bearer recibe 401, un
+usuario autenticado 403 y solo un admin ve el dashboard y su API. La ingesta por
+DSN no pasa por `authorize`: se autentica dentro de `CatchHttp` con
+`x-rdd-catch-auth` (RF-288). `ingest_key` publica la clave y el proyecto cuando no
+hay `RDD_CATCH_DSN`: el demo los toma de `RDD_CATCH_PUBLIC_KEY` y
+`RDD_CATCH_PROJECT` (`todo-app-public` y `todo-app` por defecto). El Bearer se
+pega en el panel de conexión de la UI y vive en `sessionStorage`; no se escribe
+en la URL ni en el HTML.
+
+`middleware/catch_breadcrumb.rs` deja una breadcrumb por petición identificada,
+para que el error que ocurra después la lleve en su evento:
+
+```rust
+// middleware/catch_breadcrumb.rs — breadcrumb por petición (§26.14)
+use std::future::Future;
+use std::pin::Pin;
+
+use rdd::http::NextArc;
+use rdd::prelude::*;
+
+pub struct CatchBreadcrumbs;
+
+impl Middleware for CatchBreadcrumbs {
+    fn handle<'a>(
+        &'a self,
+        req: Request,
+        next: NextArc,
+    ) -> Pin<Box<dyn Future<Output = Result<Response>> + Send + 'a>> {
+        // El scope vive en un task-local y debe envolver el resto de la cadena:
+        // abrirlo solo durante la inserción dejaría al handler fuera de él.
+        Box::pin(rdd::catch::in_scope(async move {
+            let method = req.method().clone();
+            let path = req.uri().path().to_owned();
+            rdd::catch::scope(|scope| {
+                scope.add_breadcrumb(
+                    Breadcrumb::new("http", format!("{method} {path}"))
+                        .level(Level::Info),
+                );
+            });
+            next(req).await
+        }))
+    }
+}
+```
+
+Se registra al final de la cadena global, después de `RateLimit`: una petición
+rechazada por el limitador no llega a la ruta y no necesita breadcrumb, y una que
+sí llega deja el suyo antes de cualquier handler. El módulo `catch_demo` no tiene
+tabla: expone un único `POST /catch-demo/fail` que construye un error, lo
+captura con `rdd::catch::catch_err` y lo devuelve como `500` en Problem Details:
+
+```rust
+// modules/catch_demo/presentation/catch_demo_controller.rs (§26.14)
+#[controller("/catch-demo")]
+impl CatchDemoController {
+    #[post("/fail", status = 500)]
+    async fn fail() -> Result<()> {
+        let err = anyhow::anyhow!("fallo de demostración de rdd-catch");
+        rdd::catch::catch_err(&err);
+        Err(Error::Internal(err))
+    }
+}
+```
+
+La ruta se documenta en OpenAPI solo cuando coinciden `--catch` y `--openapi`;
+sin `--openapi` el documento no existe y sin `--catch` la ruta no se registra.
+El dashboard no se documenta: es HTML y su contrato es el de §10.14.
+
+**Verificación (K-10).** `tests/catch.rs` levanta el binario con `--catch
+--openapi`, `REDIS_URL` sin definir y una base SQLite temporal preparada con
+`migrations/0001_tasks.sql`, `0002_users.sql` y `0004_catch.sql`. Registra un
+admin y un usuario, comprueba que sin Bearer `GET /rdd-catch` responde 401, que
+el usuario recibe 403 y que el admin recibe el HTML con la app embebida y sin
+`src`/`href` externos. Con el token del usuario, `POST /catch-demo/fail`
+responde 500; con el del admin,
+`GET /rdd-catch/api/issues` lista una incidencia con su huella,
+`GET /rdd-catch/api/issues/:fingerprint` devuelve el detalle con stack y
+breadcrumbs, y `GET /rdd-catch/api/overview` cuenta un evento y una incidencia.
+El test configura un webhook contra un listener local, lo prueba desde
+`POST /rdd-catch/api/settings/webhooks/test` y verifica la firma HMAC del cuerpo
+recibido. La ingesta responde 401 sin `x-rdd-catch-auth` y con una clave ajena,
+y 200 con la clave y el proyecto correctos. El test detiene y vuelve a arrancar
+el binario sobre el mismo archivo SQLite: la incidencia sigue en el dashboard, lo
+que prueba que el store es SQL y no memoria. Arrancar `--catch` con una base sin
+`0004_catch.sql` falla nombrando la migración. Sin `--catch`, `/rdd-catch` y
+`/catch-demo/fail` no existen. El caso K-07 cubre Redis cuando hay `REDIS_URL` y
+K-11 cubre `SqlCatchStore` sobre `MemoryBackend`.

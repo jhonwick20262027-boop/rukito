@@ -25,7 +25,7 @@ workspace = true
 # documentación servida en `/api-docs` de §10.10 y `static-files` los archivos de
 # `client/` montados en `/site` de §10.11. Las tres features `upload-*` habilitan
 # las nubes para que `UPLOAD_DRIVER` elija en tiempo de ejecución (§26.13).
-rdd = { workspace = true, features = ["socket", "mcp", "mcp-http", "graphql", "openapi", "static-files", "upload-aws", "upload-azure", "upload-gcs"] }
+rdd = { workspace = true, features = ["socket", "mcp", "mcp-http", "graphql", "openapi", "static-files", "upload-aws", "upload-azure", "upload-gcs", "catch", "catch-redis", "catch-webhook"] }
 # Paquete externo que lee su propia sección de `rdd.toml` (§11.5, RF-151).
 rdd-cors.workspace = true
 # `Error::internal` recibe un `anyhow::Error`; lo usan los adaptadores (§10.3).
@@ -53,5 +53,13 @@ http.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+# K-10 comprueba por su cuenta la firma HMAC-SHA256 del webhook (§26.14).
+hex.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+# K-10 prepara el archivo SQLite temporal con las migraciones del demo (§26.14).
+sqlx = { workspace = true, features = ["sqlite"] }
+# El archivo SQLite de K-10 vive en un directorio temporal que se borra al caer.
+tempfile.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true

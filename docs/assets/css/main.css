@@ -521,14 +521,18 @@ tbody tr { transition: background .15s; }
 tbody tr:hover { background: rgba(255, 255, 255, .02); }
 
 /* Capturas de interfaz */
-.doc-figure { margin: 0 0 24px; }
+.doc-figure { width: 75%; max-width: 900px; margin: 0 auto 26px; }
 .doc-figure img {
-  width: 100%; height: auto; border: 1px solid var(--border);
-  border-radius: var(--radius-sm); background: var(--surface);
+  display: block; width: 100%; height: auto; padding: 4px;
+  border: 1px solid var(--border-strong); border-radius: 10px;
+  background: var(--surface); box-shadow: 0 16px 36px rgba(0, 0, 0, .35);
 }
 .doc-figure figcaption {
-  margin-top: 10px; color: var(--faint); font-size: 12.5px;
+  margin-top: 10px; color: var(--faint); font-size: 12.5px; text-align: center;
   font-family: var(--font-mono); letter-spacing: .02em;
+}
+@media (max-width: 720px) {
+  .doc-figure { width: 100%; }
 }
 
 /* Callouts */

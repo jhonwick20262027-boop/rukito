@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Documento | `RDD-SPEC.md` — **única fuente de verdad** del proyecto |
-| Versión del documento | 0.15.1-draft |
-| Fecha | 2026-11-14 |
+| Versión del documento | 0.15.2-draft |
+| Fecha | 2026-11-27 |
 | Estado | Borrador para aprobación |
 | Nombre del framework | `rdd` (provisional; verificar disponibilidad de nombres de crates antes de publicar) |
 
@@ -58,7 +58,7 @@
 - **Rendimiento medido** (fase 0.12): el crate interno `rdd-bench` mide HTTP con keep-alive y eco WebSocket contra un `AxumPlatform` real en un puerto efímero, calcula p50/p95/p99 y tasas, y publica un informe JSON versionado que alimenta la página `docs/benchmark.html` del sitio (ADR-31).
 - **Archivos estáticos** opcionales (fase 0.13, §10.11): el crate `rdd-static` sirve un directorio del disco con resolución segura de rutas, MIME, ETag, caché, índice y fallback de SPA; es neutral —solo depende de `rdd-core`— y el montaje lo hace `rdd-axum` con la feature `static-files` (ADR-32, RP-033). Los archivos se leen en tiempo de petición: no hay *hot reload*, vigilancia de archivos ni empaquetado de assets en el binario; los únicos artefactos embebidos siguen siendo el explorer (§10.9) y la UI de OpenAPI (§10.10).
 - **Trabajos en segundo plano** opcionales (fase 0.14, §10.12): el crate neutral `rdd-jobs` define el puerto `Queue`, el contrato `Job`, el `Worker` con concurrencia, reintentos con espera exponencial, *lease* de visibilidad, *dead-letter* e idempotencia de encolado; `InMemoryQueue` cubre pruebas y `SqliteQueue` vive en `rdd-sqlite` con la feature `jobs` (ADR-33). La entrega es **at-least-once**: un trabajo puede ejecutarse más de una vez y el handler debe ser idempotente. Redis, los brokers externos y el cron quedan fuera de esta fase.
-- **Subida de archivos** opcional (fase 0.15, §10.13): el crate neutral `rdd-upload` define el puerto `ObjectStorage` (`put`/`get`/`head`/`delete`), la política de claves `ObjectKey` y un `MemoryStorage` para pruebas y desarrollo, y trae adaptadores para **AWS S3**, **Azure Blob Storage** y **Google Cloud Storage** que firman sus peticiones REST a mano (SigV4, `SharedKey` y `GOOG4-HMAC-SHA256`) sobre un único cliente `hyper` + `hyper-rustls`, sin SDK de nube (ADR-34). Cada adaptador se configura por constructor o por variables de entorno (`AWS_*`, `AZURE_STORAGE_*`, `GCS_*`), con precedencia constructor > entorno > defecto no secreto. El framework no monta rutas ni conoce credenciales: la app usa el puerto desde sus services y controllers.
+- **Subida de archivos** opcional (fase 0.15, §10.13): el crate neutral `rdd-upload` define el puerto `ObjectStorage` (`put`/`get`/`head`/`delete`), la política de claves `ObjectKey` y un `MemoryStorage` para pruebas y desarrollo, y trae adaptadores para **AWS S3**, **Azure Blob Storage**, **Google Cloud Storage** y **Cloudflare R2** que firman sus peticiones REST a mano (SigV4, `SharedKey` y `GOOG4-HMAC-SHA256`) sobre un único cliente `hyper` + `hyper-rustls`, sin SDK de nube (ADR-34). Cada adaptador se configura por constructor o por variables de entorno (`AWS_*`, `AZURE_STORAGE_*`, `GCS_*`, `R2_*`), con precedencia constructor > entorno > defecto no secreto. El framework no monta rutas ni conoce credenciales: la app usa el puerto desde sus services y controllers.
 - **Captura de errores** opcional (fase 0.16, §10.14): el crate neutral `rdd-catch` replica la funcionalidad esencial de Sentry —DSN, `environment`, `release`, `tags`, `scope`, breadcrumbs y stack trace— con captura explícita (`rdd::catch(&err)`), gancho de pánicos y un puerto `CatchStore`; `SqlCatchStore` guarda por defecto en el adaptador de BD activo (SQLite en el demo, y cualquier otro motor de §12 sin cambiar el crate), `MemoryCatchStore` sirve a los tests y `RedisCatchStore` (RESP2 escrito a mano) queda como adaptador opcional, y `rdd-axum` monta el dashboard `/rdd-catch` con una UI Vue 3 + shadcn-vue del tema «oxide forge» (ADR-35). El dashboard ofrece métricas, incidencias agrupadas, detalle del stack, filtros y configuración de webhooks firmados. Ingesta remota por DSN opcional; sin protocolo Envelope de Sentry ni dependencia de su SDK o de su servidor.
 
 ### 2.2 Fuera del alcance (explícito)
@@ -154,7 +154,7 @@ rdd/                              # repositorio del framework
 │   ├── rdd-openapi/              # documento OpenAPI 3.1, validación de rutas y UI embebida (fase 0.12)
 │   ├── rdd-static/               # archivos estáticos: rutas seguras, MIME, caché y SPA (fase 0.13)
 │   ├── rdd-jobs/                 # puerto Queue, Job, Worker e InMemoryQueue (fase 0.14)
-│   ├── rdd-upload/               # storage de objetos: puerto ObjectStorage, MemoryStorage y adaptadores S3, Azure Blob y GCS (fase 0.15)
+│   ├── rdd-upload/               # storage de objetos: puerto ObjectStorage, MemoryStorage y adaptadores S3, Azure Blob, GCS y Cloudflare R2 (fase 0.15)
 │   ├── rdd-catch/                # captura de errores estilo Sentry: DSN, scope, stores SQL/Memory/Redis, webhooks y dashboard (fase 0.16)
 │   ├── rdd-bench/                # arnés interno de rendimiento HTTP y WebSocket (fase 0.12, no se publica)
 │   ├── rdd-prisma/               # parser de schema.prisma + generador
@@ -182,7 +182,7 @@ rdd-mcp  = "..."                          # opcional: servidor MCP por stdio (§
 # rdd = { package = "rdd-framework", version = "...", features = ["jobs-sqlite"] }
 # o, con la subida de archivos de la fase 0.15 (un adaptador por nube):
 # rdd = { package = "rdd-framework", version = "...", features = ["upload-aws"] }
-# (`upload-azure` y `upload-gcs` para las otras dos; `upload` a secas da el puerto y MemoryStorage)
+# (`upload-azure`, `upload-gcs` y `upload-r2` para los demás; `upload` a secas da el puerto y MemoryStorage)
 # o, con la captura de errores y el dashboard de la fase 0.16:
 # rdd = { package = "rdd-framework", version = "...", features = ["catch", "catch-redis", "catch-webhook"] }
 uuid     = { version = "1", features = ["v4", "serde"] }   # el id del agregado (§7.2)
@@ -301,15 +301,16 @@ existe una cola. `rdd-hyper` no arrastra `rdd-jobs` y un adaptador Redis futuro
 entra por el mismo puerto sin tocar `Worker` ni los handlers (RA-024, ADR-33).
 
 El storage de objetos cierra la misma secuencia (RA-025): `rdd-upload` define el
-puerto `ObjectStorage`, la política de claves y un `MemoryStorage`, y sus tres
+puerto `ObjectStorage`, la política de claves y un `MemoryStorage`, y sus cuatro
 adaptadores traducen ese puerto a la API REST de cada nube. La diferencia con los
 crates anteriores es que aquí hace falta salir a la red, y eso **no** convierte a
 `rdd-upload` en una plataforma: `hyper` se usa como **cliente** HTTP/1.1 con TLS
 de `rustls`, nunca como servidor, y ninguna plataforma depende de él. Las firmas
-se construyen con `hmac` y `sha2` —no hay criptografía propia— y las tres nubes
+se construyen con `hmac` y `sha2` —no hay criptografía propia— y las cuatro nubes
 comparten el mismo modelo de objeto, el mismo transporte y la misma política de
 claves, así que viven en un solo crate con una feature por proveedor en vez de
-tres crates que triplicarían lo común (ADR-34). GCS se firma con una clave HMAC
+tres crates que triplicarían lo común (ADR-34). R2 reutiliza el firmador SigV4 de
+S3 porque su API es compatible. GCS se firma con una clave HMAC
 de interoperabilidad y el algoritmo V4 (`GOOG4-HMAC-SHA256`), que reutiliza el
 firmador de S3; una cuenta de servicio JSON exigiría firmar JWT RS256 y canjear
 un token OAuth2, y eso queda fuera (§2.2). Los SDK oficiales se descartaron: no
@@ -346,7 +347,7 @@ explorer y `/api-docs` (ADR-29, ADR-30, ADR-35).
 | RA-022 | La dependencia entre `rdd-axum` y `rdd-openapi` va en una sola dirección: `rdd-axum` PUEDE depender de `rdd-openapi` con la feature `openapi`, y `rdd-openapi` NO DEBE depender de `rdd-axum`, de `rdd-hyper` ni de ningún crate de plataforma, de Tower ni de un driver de BD: solo de `rdd-core` y crates neutrales. El documento, el builder, la validación de rutas y el HTML de la UI no tocan el router; `OpenApiHttp` (§10.10) solo consume y produce los tipos de `rdd_core::http`. La fachada declara `openapi = ["dep:rdd-openapi", "rdd-axum/openapi"]`, así que activarla sin `axum` es un error de compilación claro (RP-012). CI DEBE verificar `cargo tree -p rdd-openapi` (sin plataformas) y `cargo tree -p rdd-hyper -e features` (sin `rdd-openapi`). `rdd-bench` es una herramienta interna que ningún crate del framework usa (ADR-31). |
 | RA-023 | La dependencia entre `rdd-axum` y `rdd-static` va en una sola dirección: `rdd-axum` PUEDE depender de `rdd-static` con la feature `static-files`, y `rdd-static` NO DEBE depender de `rdd-axum`, de `rdd-hyper` ni de ningún crate de plataforma, de Tower, de `tower-http` ni de un driver de BD: solo de `rdd-core` y crates neutrales (`anyhow`, `bytes`, `mime_guess`, `tokio` con `fs`). La resolución de rutas, el MIME, la caché y el SPA no tocan el router; `StaticFiles::handle` (§10.11) solo consume y produce los tipos de `rdd_core::http`. La fachada declara `static-files = ["dep:rdd-static", "rdd-axum/static-files"]`, así que activarla sin `axum` es un error de compilación claro (RP-012). CI DEBE verificar `cargo tree -p rdd-static` (sin plataformas) y `cargo tree -p rdd-hyper -e features` (sin `rdd-static`). |
 | RA-024 | `rdd-jobs` NO DEBE depender de ninguna plataforma, de Tower, de un driver de BD ni de `rdd-sqlite`: solo de `rdd-core` y crates neutrales (`serde`, `serde_json`, `tokio`, `tracing`, `anyhow`). El puerto `Queue`, el `Worker` y la `InMemoryQueue` no tocan SQL ni el router. La dependencia con el motor va en una sola dirección: `rdd-sqlite` PUEDE depender de `rdd-jobs` con la feature `jobs` y NO al revés; ningún otro adaptador lo arrastra. La fachada declara `jobs = ["dep:rdd-jobs"]` y `jobs-sqlite = ["jobs", "sqlite", "rdd-sqlite/jobs"]`; `jobs-sqlite` sin `sqlite` es imposible por construcción y `rdd-hyper` no arrastra `rdd-jobs`. CI DEBE verificar `cargo tree -p rdd-jobs` (sin plataformas ni drivers), `cargo tree -p rdd-sqlite -e features` (sin plataformas) y `cargo tree -p rdd-hyper -e features` (sin `rdd-jobs`). |
-| RA-025 | `rdd-upload` NO DEBE depender de ninguna plataforma, de Tower, de `tower-http`, de un driver de BD ni de un SDK de nube: el puerto, `MemoryStorage` y los tres adaptadores solo usan crates neutrales y, con las features `aws`/`azure`/`gcp`, el **cliente** HTTP `hyper` + `hyper-rustls` (nunca un servidor). Ninguna plataforma DEBE depender de `rdd-upload`: solo la fachada lo reexporta. La fachada declara `upload = ["dep:rdd-upload"]`, `upload-aws = ["upload", "rdd-upload/aws"]`, `upload-azure = ["upload", "rdd-upload/azure"]` y `upload-gcs = ["upload", "rdd-upload/gcp"]`. CI DEBE verificar `cargo tree -p rdd-upload` (sin plataformas, drivers ni SDKs), `cargo tree -p rdd-axum -e features` y `cargo tree -p rdd-hyper -e features` (sin `rdd-upload`). |
+| RA-025 | `rdd-upload` NO DEBE depender de ninguna plataforma, de Tower, de `tower-http`, de un driver de BD ni de un SDK de nube: el puerto, `MemoryStorage` y los cuatro adaptadores solo usan crates neutrales y, con las features `aws`/`azure`/`gcp`/`r2`, el **cliente** HTTP `hyper` + `hyper-rustls` (nunca un servidor). Ninguna plataforma DEBE depender de `rdd-upload`: solo la fachada lo reexporta. La fachada declara `upload = ["dep:rdd-upload"]`, `upload-aws = ["upload", "rdd-upload/aws"]`, `upload-azure = ["upload", "rdd-upload/azure"]`, `upload-gcs = ["upload", "rdd-upload/gcp"]` y `upload-r2 = ["upload", "rdd-upload/r2"]`. CI DEBE verificar `cargo tree -p rdd-upload` (sin plataformas, drivers ni SDKs), `cargo tree -p rdd-axum -e features` y `cargo tree -p rdd-hyper -e features` (sin `rdd-upload`). |
 | RA-026 | La dependencia entre `rdd-axum` y `rdd-catch` va en una sola dirección: `rdd-axum` PUEDE depender de `rdd-catch` con la feature `catch`, y `rdd-catch` NO DEBE depender de `rdd-axum`, de `rdd-hyper` ni de ningún crate de plataforma, de Tower ni de un driver de BD: solo de `rdd-core` y crates neutrales. El cliente RESP del store Redis es propio (no el crate `redis`), y el cliente HTTP de `http`/`webhook` es saliente, nunca un servidor. `CatchHttp` (§10.14) solo consume y produce los tipos de `rdd_core::http`; el dashboard no conoce el router. La fachada declara `catch = ["dep:rdd-catch", "rdd-axum/catch"]`, `catch-redis = ["catch", "rdd-catch/redis"]` y `catch-webhook = ["catch", "rdd-catch/webhook"]`. CI DEBE verificar `cargo tree -p rdd-catch` (sin plataformas, drivers ni SDK de Sentry) y `cargo tree -p rdd-axum -e features` / `-p rdd-hyper -e features` (sin `rdd-catch`). |
 
 ### 4.3 Stack tecnológico
@@ -2104,7 +2105,7 @@ RETURNING id, kind, payload, attempt, max_attempts;
 
 Guardar archivos no es una entrada HTTP ni una tabla: es una **dependencia de
 salida** que la app usa desde sus services. `rdd-upload` define el puerto, la
-política de claves y un `MemoryStorage`, y trae tres adaptadores REST sobre un
+política de claves y un `MemoryStorage`, y trae cuatro adaptadores REST sobre un
 mismo cliente HTTP con TLS. La app decide qué controlador recibe el archivo y qué
 clave le asigna; el framework no monta ninguna ruta ni conoce credenciales
 (ADR-34).
@@ -2132,7 +2133,7 @@ pub trait ObjectStorage: Send + Sync + 'static {
 ```
 
 `get` y `head` devuelven `None` cuando la clave no existe y `delete` es
-idempotente —un 404 del proveedor no es error—, así que los tres adaptadores y
+idempotente —un 404 del proveedor no es error—, así que los cuatro adaptadores y
 `MemoryStorage` comparten la misma semántica. Los cuerpos viajan en memoria
 (ADR-12): el adaptador rechaza un objeto mayor que `max_object_bytes` (64 MiB por
 defecto) antes de enviarlo, y en HTTP el límite de cuerpo de la app corre primero
@@ -2172,6 +2173,7 @@ let storage = S3Storage::from_env()?;
 | AWS S3 | `S3Storage` / `S3Config` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (opcional), `AWS_REGION` (`us-east-1`), `AWS_S3_BUCKET`, `AWS_ENDPOINT_URL` (AWS), `AWS_S3_FORCE_PATH_STYLE` (`true` con endpoint, `false` sin él), `AWS_MAX_OBJECT_BYTES` (`67108864`) |
 | Azure Blob | `AzureBlobStorage` / `AzureBlobConfig` | `AZURE_STORAGE_ACCOUNT`, `AZURE_STORAGE_ACCESS_KEY`, `AZURE_STORAGE_CONTAINER`, `AZURE_STORAGE_ENDPOINT` (`https://{account}.blob.core.windows.net`), `AZURE_STORAGE_MAX_OBJECT_BYTES` (`67108864`) |
 | Google Cloud Storage | `GcsStorage` / `GcsConfig` | `GCS_HMAC_ACCESS_ID`, `GCS_HMAC_SECRET`, `GCS_BUCKET`, `GCS_ENDPOINT` (`https://storage.googleapis.com`), `GCS_MAX_OBJECT_BYTES` (`67108864`) |
+| Cloudflare R2 | `R2Storage` / `R2Config` | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_SESSION_TOKEN` (opcional), `R2_BUCKET`, `R2_ACCOUNT_ID` (compone `https://{cuenta}.r2.cloudflarestorage.com`), `R2_ENDPOINT_URL` (gana sobre la cuenta), `R2_REGION` (`us-east-1`), `R2_FORCE_PATH_STYLE` (`true`), `R2_MAX_OBJECT_BYTES` (`67108864`) |
 
 **Protocolo.** S3 usa SigV4 con la región configurada, `x-amz-content-sha256`
 con el SHA-256 del cuerpo y `x-amz-security-token` cuando hay token; por defecto
@@ -2182,17 +2184,21 @@ canonicalizada del recurso, y `put` envía `x-ms-blob-type: BlockBlob`. GCS usa 
 API XML con una clave HMAC de interoperabilidad y V4: algoritmo
 `GOOG4-HMAC-SHA256`, ámbito `{fecha}/auto/storage/goog4_request`, cabeceras
 `x-goog-date` y `x-goog-content-sha256`, y estilo path `/{bucket}/{key}` para que
-el mismo código sirva contra `storage.googleapis.com` y un emulador. Ninguno de
-los tres reintenta, cambia de región ni de proveedor; un fallo se devuelve como
+el mismo código sirva contra `storage.googleapis.com` y un emulador. R2 reutiliza
+SigV4 de S3 (servicio `s3`, región de firma `us-east-1` por defecto) porque su API
+es compatible, pero el host es propio de cada cuenta,
+`https://{cuenta}.r2.cloudflarestorage.com`, compuesto desde `R2_ACCOUNT_ID` o
+`R2_ENDPOINT_URL`, y usa path `/{bucket}/{key}`. Ninguno de los cuatro reintenta,
+cambia de región ni de proveedor; un fallo se devuelve como
 `Error::internal` con el estado y el código del proveedor, sin secretos
 (RF-275).
 
-| Operación | S3 | Azure Blob | GCS |
-|---|---|---|---|
-| `put` | `PUT /{key}` firmado | `PUT /{container}/{key}` + `BlockBlob` | `PUT /{bucket}/{key}` firmado V4 |
-| `get` | `GET`; 404 → `None` | `GET`; 404 → `None` | `GET`; 404 → `None` |
-| `head` | `HEAD`; 404 → `None` | `HEAD`; 404 → `None` | `HEAD`; 404 → `None` |
-| `delete` | `DELETE`; 404/204 → `Ok` | `DELETE`; 404 → `Ok` | `DELETE`; 404 → `Ok` |
+| Operación | S3 | Azure Blob | GCS | R2 |
+|---|---|---|---|---|
+| `put` | `PUT /{key}` firmado | `PUT /{container}/{key}` + `BlockBlob` | `PUT /{bucket}/{key}` firmado V4 | `PUT /{bucket}/{key}` firmado SigV4 |
+| `get` | `GET`; 404 → `None` | `GET`; 404 → `None` | `GET`; 404 → `None` | `GET`; 404 → `None` |
+| `head` | `HEAD`; 404 → `None` | `HEAD`; 404 → `None` | `HEAD`; 404 → `None` | `HEAD`; 404 → `None` |
+| `delete` | `DELETE`; 404/204 → `Ok` | `DELETE`; 404 → `Ok` | `DELETE`; 404 → `Ok` | `DELETE`; 404/204 → `Ok` |
 
 | ID | Requisito |
 |---|---|
@@ -2203,8 +2209,8 @@ los tres reintenta, cambia de región ni de proveedor; un fallo se devuelve como
 | RF-273 | `AzureBlobStorage` DEBE firmar con `SharedKey` sobre la cadena canónica de §10.13, enviar `x-ms-date` y `x-ms-version` y usar `x-ms-blob-type: BlockBlob` en `put`; DEBE resolver el endpoint por defecto `https://{account}.blob.core.windows.net` o el configurado (Azurite admite `http://127.0.0.1:10000/{account}`). 404 en `get`/`head` DEBE ser `None` y en `delete` DEBE ser `Ok`. |
 | RF-274 | `GcsStorage` DEBE usar la API XML de GCS con clave HMAC de interoperabilidad y V4 (`GOOG4-HMAC-SHA256`, ámbito `{fecha}/auto/storage/goog4_request`, `x-goog-date` y `x-goog-content-sha256`) y estilo path `/{bucket}/{key}`; DEBE aceptar un endpoint alternativo y 404 en `get`/`head` DEBE ser `None` y en `delete` DEBE ser `Ok`. NO DEBE implementar OAuth2, cuenta de servicio JSON ni ADC. |
 | RF-275 | Cada `*Config` DEBE poder construirse por constructor o por `from_env()`, con precedencia **constructor > entorno > defecto no secreto**; un secreto ausente DEBE fallar el arranque nombrando la variable y un endpoint DEBE validarse (solo `https`, salvo `http` explícito para un emulador). Los adaptadores NO DEBEN registrar credenciales, firmas ni `Authorization`, y NO DEBEN reintentar ni ocultar el estado o el código del proveedor en el error. |
-| RF-276 | La fachada DEBE declarar `upload = ["dep:rdd-upload"]`, `upload-aws = ["upload", "rdd-upload/aws"]`, `upload-azure = ["upload", "rdd-upload/azure"]` y `upload-gcs = ["upload", "rdd-upload/gcp"]`, y reexportar el puerto, `ObjectKey`, `ObjectMeta`, `PutOptions`, `StoredObject`, `Secret`, `Credentials`, `BoxFuture`, `MemoryStorage` y `UploadConfigError` como `rdd::upload`; cada feature de nube añade su `*Storage` y su `*Config`. `rdd-upload` NO DEBE montarse en el router ni registrarse en `run_main` (RA-025). |
-| RF-277 | `example/todo-app --upload` DEBE montar `POST /files`, `GET /files/:id` y `DELETE /files/:id` sobre el puerto, usando `UPLOAD_DRIVER` (`memory` por defecto, o `aws`/`azure`/`gcs`) y `UPLOAD_MAX_BYTES` (8 MiB por defecto); `POST` recibe el cuerpo con el extractor `Bytes` y un nombre por cabecera, `GET` devuelve la **metadata** en JSON (no los bytes: la respuesta binaria queda fuera de esta fase) y `DELETE` responde 204. La clave DEBE ser `files/{owner_id}/{id}` construida desde la sesión, de modo que un usuario no lea ni borre archivos ajenos (404) y una clave del cliente no llegue nunca al adaptador. La suite U-01 a U-08 (§20) DEBE cubrirlo. |
+| RF-276 | La fachada DEBE declarar `upload = ["dep:rdd-upload"]`, `upload-aws = ["upload", "rdd-upload/aws"]`, `upload-azure = ["upload", "rdd-upload/azure"]`, `upload-gcs = ["upload", "rdd-upload/gcp"]` y `upload-r2 = ["upload", "rdd-upload/r2"]`, y reexportar el puerto, `ObjectKey`, `ObjectMeta`, `PutOptions`, `StoredObject`, `Secret`, `Credentials`, `BoxFuture`, `MemoryStorage` y `UploadConfigError` como `rdd::upload`; cada feature de nube añade su `*Storage` y su `*Config`. `rdd-upload` NO DEBE montarse en el router ni registrarse en `run_main` (RA-025). |
+| RF-277 | `example/todo-app --upload` DEBE montar `POST /files`, `GET /files/:id` y `DELETE /files/:id` sobre el puerto, usando `UPLOAD_DRIVER` (`memory` por defecto, o `aws`/`azure`/`gcs`/`r2`) y `UPLOAD_MAX_BYTES` (8 MiB por defecto); `POST` recibe el cuerpo con el extractor `Bytes` y un nombre por cabecera, `GET` devuelve la **metadata** en JSON (no los bytes: la respuesta binaria queda fuera de esta fase) y `DELETE` responde 204. La clave DEBE ser `files/{owner_id}/{id}` construida desde la sesión, de modo que un usuario no lea ni borre archivos ajenos (404) y una clave del cliente no llegue nunca al adaptador. La suite U-01 a U-08 (§20) DEBE cubrirlo. |
 
 ### 10.14 Captura de errores (`rdd-catch`)
 
@@ -2840,9 +2846,10 @@ registrar; `jobs` activa `rdd-jobs` y reexporta el puerto, `Job`, `JobId`,
 registra en `run_main`: la app compone el `Worker` y lo ejecuta junto al servidor
 (§10.12). `upload` activa `rdd-upload` y reexporta el puerto, `ObjectKey`,
 `ObjectMeta`, `PutOptions`, `StoredObject`, `Secret`, `MemoryStorage` y
-`UploadConfigError` como `rdd::upload`; `upload-aws`, `upload-azure` y
-`upload-gcs` activan la feature homónima del crate y añaden `S3Storage`,
-`AzureBlobStorage` y `GcsStorage` con sus configuraciones (RF-276, RA-025). El
+`UploadConfigError` como `rdd::upload`; `upload-aws`, `upload-azure`,
+`upload-gcs` y `upload-r2` activan la feature homónima del crate y añaden
+`S3Storage`, `AzureBlobStorage`, `GcsStorage` y `R2Storage` con sus
+configuraciones (RF-276, RA-025). El
 storage tampoco se monta ni se registra: la app lo usa desde sus services. Es
 `run_main` —el código que expande `#[rdd::main]`— y no un
 inicializador global, porque la fachada solo puede ejecutar código en el camino
@@ -3943,10 +3950,10 @@ no hay Redis, broker, cron ni exactly-once; la suite J pasa completa y
 ### Fase 0.15 — Subida de archivos (`rdd-upload`)
 
 **Entrega:** crate neutral `rdd-upload` (puerto `ObjectStorage`, `ObjectKey`,
-`MemoryStorage` y configuraciones), adaptadores S3, Azure Blob y GCS, features
-`upload`, `upload-aws`, `upload-azure` y `upload-gcs` de la fachada, demo
-`--upload` y casos U-01 a U-08. Multiparte, URLs prefirmadas, listado e
-identidades de nube quedan explícitamente fuera (§2.2, ADR-34).
+`MemoryStorage` y configuraciones), adaptadores S3, Azure Blob, GCS y Cloudflare
+R2, features `upload`, `upload-aws`, `upload-azure`, `upload-gcs` y `upload-r2`
+de la fachada, demo `--upload` y casos U-01 a U-08. Multiparte, URLs prefirmadas,
+listado e identidades de nube quedan explícitamente fuera (§2.2, ADR-34).
 
 - [ ] Extractor `Bytes` en `rdd-core` para el cuerpo binario en memoria, junto a
       `Json`/`Path`/`Query`/`Header`/`Ext` (RF-278, RF-054)
@@ -3963,7 +3970,9 @@ identidades de nube quedan explícitamente fuera (§2.2, ADR-34).
       de Azurite (RF-273)
 - [ ] `GcsStorage` con API XML, clave HMAC, `GOOG4-HMAC-SHA256` y endpoint
       alternativo (RF-274)
-- [ ] Constructor y `from_env()` en los tres adaptadores, con precedencia,
+- [ ] `R2Storage` con SigV4 de S3, `R2_ACCOUNT_ID`/`R2_ENDPOINT_URL` y path-style
+      (RF-272, RF-275)
+- [ ] Constructor y `from_env()` en los cuatro adaptadores, con precedencia,
       validación de endpoint, errores que nombran variables y secretos
       redactados (RF-275)
 - [ ] Features de la fachada con re-export como `rdd::upload` y sin montaje en
@@ -3978,7 +3987,7 @@ identidades de nube quedan explícitamente fuera (§2.2, ADR-34).
 - [ ] Docs regenerados y `specVersion` a `0.14.0-draft`
 
 **Aceptación:** el vector de firma de cada proveedor coincide byte a byte con el
-publicado; `MemoryStorage` y los tres adaptadores comparten la semántica de
+publicado; `MemoryStorage` y los cuatro adaptadores comparten la semántica de
 `None` y borrado idempotente; un secreto ausente falla nombrando su variable y
 nunca aparece en `Debug` ni en los logs; el demo sube, lee y borra un archivo con
 `--upload`, aísla a los dueños y responde 413 por encima del límite; un emulador
@@ -4034,7 +4043,7 @@ quedan explícitamente fuera (§2.2, ADR-35).
 - [x] RA-026 verificada: `cargo tree -p rdd-catch` sin plataformas, drivers,
       `redis` ni `sentry`, y `cargo tree -p rdd-axum -e features` /
       `-p rdd-hyper -e features` sin `rdd-catch`
-- [x] Docs regenerados y `specVersion` a `0.15.1-draft`
+- [x] Docs regenerados y `specVersion` a `0.15.2-draft`
 
 **Aceptación:** `rdd::catch(&err)` guarda un evento con stack, tags, entorno y
 release sin bloquear la petición; el mismo error agrupa en una incidencia y otro
@@ -4192,6 +4201,7 @@ Puntos que este documento **no puede afirmar** sin comprobarlos contra las versi
 | 0.14.0-draft | 2026-11-13 | **Subida de archivos (`rdd-upload`) para AWS S3, Azure Blob y GCS.** Petición del usuario: un módulo de subida con los tres adaptadores, configurable por constructor o por entorno. (1) **§2.1/§2.2**: la subida entra como fase 0.15 opcional; se excluyen multiparte, reanudación, URLs prefirmadas, listado y administración de buckets, identidades de nube (IMDS, managed identity, OAuth2/ADC), SDKs oficiales y reintentos automáticos. (2) **§4.1/§4.2/§4.3**: entra `rdd-upload` (neutral: `rdd-core`, `bytes`, `tokio`, `tracing`, `anyhow`, `thiserror` y `percent-encoding` para codificar `ObjectKey`; con las features de nube, `hyper`/`hyper-util` como **cliente**, `hyper-rustls` con `rustls` y `webpki-roots`, `http`, `http-body-util`, `hmac`, `sha2`, `hex`, `base64` y `chrono`); nueva **RA-025** (sin plataformas, Tower, drivers ni SDKs, y ninguna plataforma arrastra `rdd-upload`). (3) **§10.13 nuevo**: puerto `ObjectStorage` (`put`/`get`/`head`/`delete`), `ObjectKey` con traversal bloqueado, `ObjectMeta`, `PutOptions`, `StoredObject`, `Secret` redactado, `MemoryStorage`, `S3Storage`/`S3Config`, `AzureBlobStorage`/`AzureBlobConfig` y `GcsStorage`/`GcsConfig`, las tablas de variables `AWS_*`/`AZURE_STORAGE_*`/`GCS_*`, la precedencia constructor > entorno > defecto no secreto y el protocolo de firma de cada nube; **RF-269 a RF-277**. (4) **§12.6**: features `upload`, `upload-aws`, `upload-azure` y `upload-gcs` con re-export como `rdd::upload`, sin montaje en el router ni en `run_main`. (5) **§20**: suite U-01 a U-08 (memoria, claves, vectores de firma, configuración, emuladores opcionales y demo). (6) **§21**: fase 0.15 con aceptación de vectores, precedencia, secretos, demo y RA-025. (7) **§22**: **V29** (cliente `hyper-rustls`/`rustls` con `ring` fuera del lockfile actual) y **V30** (canonicalización exacta de las tres firmas y validación con emuladores). (8) **§23**: **ADR-34** (puerto neutral y firmas propias, sin SDKs; se descartan SDKs, un crate por proveedor, `reqwest`/`object_store`, montar `/upload` y prefirmadas/multiparte desde el inicio). (9) **§26.2/§26.13**: el demo gana `--upload`, el módulo `files`, `config/upload_config.rs`, `UPLOAD_DRIVER`/`UPLOAD_MAX_BYTES` y las rutas `POST/GET/DELETE /files` con aislamiento por dueño. (10) **RF-054/RF-278**: la lista de extractores gana `Bytes` para el cuerpo binario en memoria, que es lo que necesita `POST /files`; la respuesta binaria no entra en esta fase. El documento sube a `0.14.0-draft`. |
 | 0.15.0-draft | 2026-11-14 | **Captura de errores estilo Sentry (`rdd-catch`) con dashboard, Redis y webhooks.** Petición del usuario: un módulo de captura con DSN, tags, scopes, versión y entorno, dashboard `/rdd-catch` con métricas y gráficos, webhooks de salida, SQLite como store por defecto —sin cerrar los demás adaptadores de BD— y Redis configurable por conexión o instancia. (1) **§2.1/§2.2**: la captura entra como fase 0.16 opcional; se excluyen el protocolo Envelope y el SDK/servidor de Sentry, source maps y simbolización, alertas/equipos/cuentas, rendimiento/trazas/replay/feedback, Redis Cluster/Sentinel/`rediss://`, la entrega garantizada de webhooks y la captura automática de excepciones del lenguaje. (2) **§4.1/§4.2/§4.3**: entra `rdd-catch` (neutral: `rdd-core`, `serde`, `serde_json`, `bytes`, `tokio`, `tracing`, `anyhow`, `thiserror`, `uuid`, `sha2`, `hex`; con `redis`, el cliente RESP propio; con `http`/`webhook`, el cliente `hyper` + `hyper-rustls`); `rdd-axum` gana la feature `catch`; nuevas **RA-026** (dirección única, sin plataformas, Tower, drivers ni SDK de Sentry) y **RP-034** (el montaje `/rdd-catch` ejecuta `prepare`, no interpreta el evento y se prueba con K-09/K-10). (3) **§10.14 nuevo**: `Catch`, `Dsn`, `CatchConfig`, `Scope`, `Event`, `Exception`, `StackFrame`, `Breadcrumb`, `RequestInfo`, `EventFilter`, `Level`, `EventId`, `CatchStore`, `CatchTransport`, `SqlCatchStore`, `MemoryCatchStore`, `RedisCatchStore`, `CatchSettings`, `Webhook`, `CatchHttp` y `CatchHttpConfig`; la captura no bloqueante, el DSN y su ingesta, la precedencia del scope, el stack y la huella, el store SQL sobre el `DbAdapter` activo con su `SCHEMA`, los stores de memoria y Redis, los webhooks firmados, las rutas y métricas del dashboard; **RF-279 a RF-292**. (4) **§12.6**: features `catch`, `catch-redis` y `catch-webhook` con re-export como `rdd::catch` y `rdd::catch(&err)` en la raíz, sin registro en `run_main`. (5) **§19**: **RN-044** (la captura es opcional, no bloquea ni cambia la respuesta y nada sale del proceso salvo los webhooks configurados). (6) **§20**: suite K-01 a K-11 (DSN, scope, captura, pánicos, store SQL, stores Memory/Redis, webhooks, dashboard con `authorize`, ingesta y demo). (7) **§21**: fase 0.16 con aceptación de captura, agrupación, dashboard, ingesta, webhook, Redis opcional y RA-026. (8) **§22**: **V31** (stack y `in_app` en release, coste de la captura, RESP2 y 10 000 eventos), **V32** (bundle y CSP del dashboard, filtros, comparación del DSN y webhook lento) y **V33** (DDL portable, filtrado en memoria del store SQL y cambio de motor sin recompilar). (9) **§23**: **ADR-35** (modelo e ingesta propios con dashboard embebido, sin SDK ni servidor de Sentry; store SQL sobre el adaptador activo como opción por defecto y Redis RESP a mano; se descartan Envelope, Grafana/Prometheus y un crate por store). (10) **§26.2/§26.14**: el demo gana `--catch`, `config/catch_config.rs`, `migrations/0004_catch.sql`, el store SQL sobre su SQLite por defecto, Redis con `REDIS_URL`, `RDD_CATCH_*`, el dashboard con el JWT de administración, la breadcrumb por petición y `POST /catch-demo/fail` documentado solo con `--openapi`. El documento sube a `0.15.0-draft`. |
 | 0.15.1-draft | 2026-11-14 | **Cierre de la fase 0.16: K-10 sobre el binario real y dos defectos que solo la prueba de extremo a extremo detectó.** (1) **§26.14**: `example/todo-app/tests/catch.rs` levanta `--catch --openapi` sobre un SQLite temporal con `0001`, `0002` y `0004`, comprueba 401/403 y el HTML del dashboard, captura el 500 de `/catch-demo/fail`, lista la incidencia con huella, el detalle con excepción y breadcrumbs, el overview, un webhook firmado y verificado con HMAC por cuenta propia, la ingesta 401/401/200, la persistencia tras reiniciar el binario, el arranque fallido sin `0004_catch.sql` y los 404 sin `--catch`. (2) **§10.14/RF-292**: el DDL de `SqlCatchStore::SCHEMA` declaraba `VARCHAR(64)` y el códec de SQLite reconoce el tipo declarado completo, así que toda lectura fallaba y el dashboard respondía 500; las columnas de texto pasan a `TEXT`. (3) **§10.14/RF-283**: `capture` y `catch` pasan a ser genéricas sobre `E: Error + 'static` y se añade `capture_err` para `anyhow::Error`; con `&dyn Error` el tipo se borraba y dos errores distintos compartían huella. (4) **§10.14**: `CatchHttpConfig` documenta `ui` e `ingest_key`. (5) **§26.14**: los snippets pasan a ser el código real —`catch_err`, la breadcrumb dentro de `in_scope`, el montaje con `platform.catch`, el `ping` de Redis al arrancar y las variables `RDD_CATCH_PUBLIC_KEY`/`RDD_CATCH_PROJECT`—. El documento sube a `0.15.1-draft`. |
+| 0.15.2-draft | 2026-11-27 | **Cloudflare R2 en `rdd-upload` y su guía pública.** Petición del usuario: soportar el adaptador R2 de Cloudflare y documentarlo en la guía de subida de archivos. (1) **§10.13**: `R2Storage`/`R2Config` reutilizan SigV4 de S3 (servicio `s3`, región de firma `us-east-1`), añaden `R2_*` con `R2_ACCOUNT_ID` para componer `https://{cuenta}.r2.cloudflarestorage.com` y `R2_ENDPOINT_URL` como alternativa; sin cuenta ni endpoint el arranque falla nombrando la variable. Se actualizan la tabla de proveedores, el protocolo y la tabla de operaciones. (2) **§12.6/RA-025/RF-276**: nueva feature `upload-r2 = ["upload", "rdd-upload/r2"]` y re-export de `R2Config`/`R2Storage` como `rdd::upload`; el gate de los módulos de firma incluye `r2`. (3) **RF-277/§26.13**: `UPLOAD_DRIVER=r2` en el demo. (4) **§21**: la fase 0.15 incluye R2. (5) **docs**: `guide/subida-archivos.html`, `index.html` y `llms.txt` mencionan Cloudflare R2. El documento sube a `0.15.2-draft`. |
 
 ---
 
@@ -5417,11 +5427,11 @@ curso dentro de `WORKER_SHUTDOWN_GRACE_SECS`.
 
 `example/todo-app --upload` monta el puerto de §10.13 en un módulo `files` y
 expone la subida por HTTP. El modo se acumula con `--graphql`, `--openapi`,
-`--static` y `--worker`; el binario habilita las tres nubes para que
+`--static` y `--worker`; el binario habilita las cuatro nubes para que
 `UPLOAD_DRIVER` elija en tiempo de ejecución:
 
 ```toml
-rdd = { workspace = true, features = ["socket", "mcp", "mcp-http", "graphql", "openapi", "static-files", "jobs-sqlite", "upload-aws", "upload-azure", "upload-gcs"] }
+rdd = { workspace = true, features = ["socket", "mcp", "mcp-http", "graphql", "openapi", "static-files", "jobs-sqlite", "upload-aws", "upload-azure", "upload-gcs", "upload-r2"] }
 ```
 
 El demo no guarda metadata en la base: el objeto y sus cabeceras son la única
@@ -5530,7 +5540,7 @@ pánicos y monta el dashboard en `/rdd-catch`. El modo se acumula con `--graphql
 features de captura para que `REDIS_URL` decida el store en tiempo de ejecución:
 
 ```toml
-rdd = { workspace = true, features = ["socket", "mcp", "mcp-http", "graphql", "openapi", "static-files", "jobs-sqlite", "upload-aws", "upload-azure", "upload-gcs", "catch", "catch-redis", "catch-webhook"] }
+rdd = { workspace = true, features = ["socket", "mcp", "mcp-http", "graphql", "openapi", "static-files", "jobs-sqlite", "upload-aws", "upload-azure", "upload-gcs", "upload-r2", "catch", "catch-redis", "catch-webhook"] }
 ```
 
 Sin `REDIS_URL` los eventos viven en `SqlCatchStore`, que usa el **mismo

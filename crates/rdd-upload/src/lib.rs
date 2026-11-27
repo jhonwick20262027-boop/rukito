@@ -1,7 +1,7 @@
 //! Storage de objetos neutral para `rdd` (§10.13, ADR-34).
 //!
 //! El puerto [`ObjectStorage`] y [`MemoryStorage`] no conocen ninguna nube. Las
-//! features `aws`, `azure` y `gcp` añaden un adaptador REST que firma sus
+//! features `aws`, `azure`, `gcp` y `r2` añaden un adaptador REST que firma sus
 //! peticiones a mano sobre un cliente `hyper` + `hyper-rustls` compartido, sin
 //! SDK de nube (RA-025).
 //!
@@ -25,11 +25,11 @@ mod meta;
 mod port;
 mod secret;
 
-#[cfg(any(feature = "aws", feature = "azure", feature = "gcp"))]
+#[cfg(any(feature = "aws", feature = "azure", feature = "gcp", feature = "r2"))]
 mod endpoint;
-#[cfg(any(feature = "aws", feature = "azure", feature = "gcp"))]
+#[cfg(any(feature = "aws", feature = "azure", feature = "gcp", feature = "r2"))]
 mod http_client;
-#[cfg(any(feature = "aws", feature = "azure", feature = "gcp"))]
+#[cfg(any(feature = "aws", feature = "azure", feature = "gcp", feature = "r2"))]
 mod sign;
 
 #[cfg(feature = "azure")]

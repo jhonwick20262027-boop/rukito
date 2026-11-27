@@ -140,6 +140,8 @@ pub mod upload {
     pub use rdd_upload::{AzureBlobConfig, AzureBlobStorage};
     #[cfg(feature = "upload-gcs")]
     pub use rdd_upload::{GcsConfig, GcsStorage};
+    #[cfg(feature = "upload-r2")]
+    pub use rdd_upload::{R2Config, R2Storage};
     #[cfg(feature = "upload-aws")]
     pub use rdd_upload::{S3Config, S3Storage};
 }

@@ -31,6 +31,7 @@ pub struct R2Config {
     credentials: Credentials,
     region: String,
     endpoint: Option<String>,
+    account_id: Option<String>,
     force_path_style: Option<bool>,
     max_object_bytes: Option<usize>,
 }
@@ -43,6 +44,7 @@ impl R2Config {
             credentials,
             region: DEFAULT_REGION.to_owned(),
             endpoint: None,
+            account_id: None,
             force_path_style: None,
             max_object_bytes: None,
         }
@@ -57,6 +59,13 @@ impl R2Config {
     /// Endpoint alternativo (cuenta.custom.r2.cloudflarestorage.com).
     pub fn endpoint(mut self, endpoint: impl Into<String>) -> Self {
         self.endpoint = Some(endpoint.into());
+        self
+    }
+
+    /// Cuenta de Cloudflare: con ella se compone el endpoint
+    /// `https://{cuenta}.r2.cloudflarestorage.com` cuando no hay endpoint.
+    pub fn account_id(mut self, account_id: impl Into<String>) -> Self {
+        self.account_id = Some(account_id.into());
         self
     }
 
@@ -87,7 +96,13 @@ impl R2Config {
         self.endpoint.as_deref()
     }
 
-    /// Path-style efectivo: explícito o, sin endpoint, virtual-host.
+    /// Cuenta configurada, si la hay.
+    pub fn account_id_value(&self) -> Option<&str> {
+        self.account_id.as_deref()
+    }
+
+    /// Path-style efectivo: explícito o, por defecto, `/{bucket}/{key}` (R2 no
+    /// usa virtual-host salvo que se pida).
     pub fn uses_path_style(&self) -> bool {
         self.force_path_style.unwrap_or(self.endpoint.is_some())
     }
@@ -126,6 +141,7 @@ impl R2Config {
             credentials,
             region: lookup("R2_REGION").unwrap_or_else(|| DEFAULT_REGION.to_owned()),
             endpoint: lookup("R2_ENDPOINT_URL"),
+            account_id: lookup("R2_ACCOUNT_ID"),
             force_path_style,
             max_object_bytes,
         })
@@ -155,7 +171,12 @@ impl R2Storage {
         validate_region(&region)?;
         let endpoint = match config.endpoint_value() {
             Some(raw) => Endpoint::parse(raw)?,
-            None => Endpoint::aws_s3(&region)?,
+            None => match config.account_id_value() {
+                Some(account) => Endpoint::r2(account)?,
+                // R2 no tiene endpoint global: sin cuenta ni endpoint no hay host
+                // al que firmar, así que fallamos el arranque nombrando la variable.
+                None => return Err(UploadConfigError::Missing("R2_ACCOUNT_ID")),
+            },
         };
         let max_bytes = config.max_bytes();
         if max_bytes == 0 {
@@ -480,9 +501,10 @@ mod tests {
             "mi-bucket",
             Credentials::new("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG"),
         );
-        if let Some(endpoint) = endpoint {
-            config = config.endpoint(endpoint);
-        }
+        config = match endpoint {
+            Some(endpoint) => config.endpoint(endpoint),
+            None => config.account_id("mi-cuenta"),
+        };
         R2Storage::new(config).unwrap()
     }
 
@@ -498,15 +520,28 @@ mod tests {
         assert_eq!(path, "/mi-bucket/files/a/uno.txt");
         assert_eq!(url, "http://127.0.0.1:9000/mi-bucket/files/a/uno.txt");
 
+        // La cuenta compone el host de R2 y, sin `force_path_style`, path-style.
         let r2 = storage(None);
         let (url, host, path) = r2.object_location(&key());
-        // Sin endpoint, usa estilo virtual-host: bucket.host
-        assert_eq!(host, "mi-bucket.s3.us-east-1.amazonaws.com");
-        assert_eq!(path, "/files/a/uno.txt");
+        assert_eq!(host, "mi-cuenta.r2.cloudflarestorage.com");
+        assert_eq!(path, "/mi-bucket/files/a/uno.txt");
         assert_eq!(
             url,
-            "https://mi-bucket.s3.us-east-1.amazonaws.com/files/a/uno.txt"
+            "https://mi-cuenta.r2.cloudflarestorage.com/mi-bucket/files/a/uno.txt"
         );
+    }
+
+    #[test]
+    fn sin_cuenta_ni_endpoint_falla_nombrando_la_variable() {
+        let config = R2Config::new(
+            "mi-bucket",
+            Credentials::new("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG"),
+        );
+        let err = match R2Storage::new(config) {
+            Ok(_) => panic!("debió fallar sin cuenta ni endpoint"),
+            Err(err) => err,
+        };
+        assert!(err.to_string().contains("R2_ACCOUNT_ID"), "{err}");
     }
 
     #[test]
@@ -525,10 +560,11 @@ mod tests {
         let config = R2Config::new(
             "mi-bucket",
             Credentials::new("AKIA", "secreto").with_session_token("token-temporal"),
-        );
+        )
+        .account_id("mi-cuenta");
         let storage = R2Storage::new(config).unwrap();
         let (_, headers) = storage.signed_headers(
-            "mi-bucket.s3.us-east-1.amazonaws.com",
+            "mi-cuenta.r2.cloudflarestorage.com",
             &sign::sha256_empty_hex(),
             &[],
             Utc::now(),
@@ -612,12 +648,14 @@ mod tests {
             "R2_ACCESS_KEY_ID" => Some("AKIA-ENV".to_owned()),
             "R2_SECRET_ACCESS_KEY" => Some("secreto-env".to_owned()),
             "R2_REGION" => Some("eu-west-1".to_owned()),
+            "R2_ACCOUNT_ID" => Some("cuenta-env".to_owned()),
             "R2_MAX_OBJECT_BYTES" => Some("1024".to_owned()),
             _ => None,
         };
         let config = R2Config::from_lookup(env).unwrap();
         assert_eq!(config.bucket(), "bucket-env");
         assert_eq!(config.region_value(), "eu-west-1");
+        assert_eq!(config.account_id_value(), Some("cuenta-env"));
         assert_eq!(config.max_bytes(), 1024);
         let overridden = config.clone().region("us-west-2").max_object_bytes(2048);
         assert_eq!(overridden.region_value(), "us-west-2");

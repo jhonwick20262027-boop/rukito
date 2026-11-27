@@ -31,7 +31,7 @@ pub enum UploadConfigError {
     Config(String),
 }
 
-#[cfg(any(feature = "aws", feature = "azure", feature = "gcp"))]
+#[cfg(any(feature = "aws", feature = "azure", feature = "gcp", feature = "r2"))]
 impl UploadConfigError {
     pub(crate) fn invalid(name: &'static str, reason: impl Into<String>) -> Self {
         Self::Invalid {

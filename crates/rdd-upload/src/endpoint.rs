@@ -93,6 +93,13 @@ impl Endpoint {
             base_path: String::new(),
         })
     }
+
+    /// Endpoint público de Cloudflare R2 para una cuenta: R2 no tiene endpoint
+    /// global, el host es `{cuenta}.r2.cloudflarestorage.com`.
+    #[cfg(feature = "r2")]
+    pub(crate) fn r2(account: &str) -> Result<Self, UploadConfigError> {
+        Self::parse(&format!("https://{account}.r2.cloudflarestorage.com"))
+    }
 }
 
 /// Interpreta un booleano de entorno (`true`, `1`, `yes`, `sí`).

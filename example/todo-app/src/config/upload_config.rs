@@ -7,7 +7,9 @@
 
 use std::sync::Arc;
 
-use rdd::upload::{AzureBlobStorage, GcsStorage, MemoryStorage, ObjectStorage, S3Storage};
+use rdd::upload::{
+    AzureBlobStorage, GcsStorage, MemoryStorage, ObjectStorage, R2Storage, S3Storage,
+};
 use rdd::{Error, Result};
 
 /// 8 MiB: el mismo defecto que documenta §26.13.
@@ -34,6 +36,9 @@ pub fn storage() -> Result<Arc<dyn ObjectStorage>> {
             .map(|storage| Arc::new(storage) as Arc<dyn ObjectStorage>)
             .map_err(config_err),
         "gcs" => GcsStorage::from_env()
+            .map(|storage| Arc::new(storage) as Arc<dyn ObjectStorage>)
+            .map_err(config_err),
+        "r2" => R2Storage::from_env()
             .map(|storage| Arc::new(storage) as Arc<dyn ObjectStorage>)
             .map_err(config_err),
         other => Err(Error::internal(anyhow::anyhow!(

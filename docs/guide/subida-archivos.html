@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Subida de archivos en rdd: S3, Azure Blob y GCS con rdd-upload</title>
-  <meta name="description" content="Guarda archivos con un puerto neutral: MemoryStorage para desarrollo y adaptadores S3, Azure Blob y GCS configurados por constructor o por variables de entorno.">
-  <meta name="keywords" content="rdd subida de archivos, rdd-upload, Rust upload, S3 SigV4, Azure Blob SharedKey, GCS HMAC, ObjectStorage, MemoryStorage">
+  <title>Subida de archivos en rdd: S3, Azure Blob, GCS y R2 con rdd-upload</title>
+  <meta name="description" content="Guarda archivos con un puerto neutral: MemoryStorage para desarrollo y adaptadores S3, Azure Blob, GCS y Cloudflare R2 configurados por constructor o por variables de entorno.">
+  <meta name="keywords" content="rdd subida de archivos, rdd-upload, Rust upload, S3 SigV4, Azure Blob SharedKey, GCS HMAC, Cloudflare R2, R2 SigV4, ObjectStorage, MemoryStorage">
   <meta name="author" content="rdd">
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
   <meta name="theme-color" content="#0d0b08">
@@ -17,8 +17,8 @@
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="rdd">
   <meta property="og:locale" content="es_ES">
-  <meta property="og:title" content="Subida de archivos en rdd: S3, Azure Blob y GCS con rdd-upload">
-  <meta property="og:description" content="Un puerto neutral, MemoryStorage para desarrollo y adaptadores S3, Azure Blob y GCS configurados por constructor o por entorno.">
+  <meta property="og:title" content="Subida de archivos en rdd: S3, Azure Blob, GCS y R2 con rdd-upload">
+  <meta property="og:description" content="Un puerto neutral, MemoryStorage para desarrollo y adaptadores S3, Azure Blob, GCS y Cloudflare R2 configurados por constructor o por entorno.">
   <meta property="og:url" content="https://jhonwick20262027-boop.github.io/rukito/guide/subida-archivos.html">
   <meta property="og:image" content="https://jhonwick20262027-boop.github.io/rukito/assets/img/og-cover.png">
   <meta property="og:image:type" content="image/png">
@@ -26,8 +26,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="rdd: framework REST con dominio claro para Rust">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Subida de archivos en rdd: S3, Azure Blob y GCS con rdd-upload">
-  <meta name="twitter:description" content="Puerto neutral, MemoryStorage y adaptadores S3, Azure Blob y GCS por constructor o por entorno.">
+  <meta name="twitter:title" content="Subida de archivos en rdd: S3, Azure Blob, GCS y R2 con rdd-upload">
+  <meta name="twitter:description" content="Puerto neutral, MemoryStorage y adaptadores S3, Azure Blob, GCS y Cloudflare R2 por constructor o por entorno.">
   <meta name="twitter:image" content="https://jhonwick20262027-boop.github.io/rukito/assets/img/og-cover.png">
   <meta name="twitter:image:alt" content="rdd: framework REST con dominio claro para Rust">
   <link rel="stylesheet" href="../assets/css/main.css">
@@ -38,8 +38,8 @@
       {
         "@type": "TechArticle",
         "@id": "https://jhonwick20262027-boop.github.io/rukito/guide/subida-archivos.html#article",
-        "headline": "Subida de archivos en rdd: S3, Azure Blob y GCS con rdd-upload",
-        "description": "Guarda archivos con un puerto neutral: MemoryStorage para desarrollo y adaptadores S3, Azure Blob y GCS configurados por constructor o por variables de entorno.",
+        "headline": "Subida de archivos en rdd: S3, Azure Blob, GCS y R2 con rdd-upload",
+        "description": "Guarda archivos con un puerto neutral: MemoryStorage para desarrollo y adaptadores S3, Azure Blob, GCS y Cloudflare R2 configurados por constructor o por variables de entorno.",
         "url": "https://jhonwick20262027-boop.github.io/rukito/guide/subida-archivos.html",
         "mainEntityOfPage": "https://jhonwick20262027-boop.github.io/rukito/guide/subida-archivos.html",
         "inLanguage": "es",
@@ -66,11 +66,12 @@
             "height": 512
           }
         },
-        "dateModified": "2026-11-13",
+        "dateModified": "2026-11-27",
         "about": [
           { "@type": "Thing", "name": "Subida de archivos" },
           { "@type": "Thing", "name": "Rust" },
-          { "@type": "Thing", "name": "Almacenamiento de objetos" }
+          { "@type": "Thing", "name": "Almacenamiento de objetos" },
+          { "@type": "Thing", "name": "Cloudflare R2" }
         ]
       },
       {
@@ -126,10 +127,11 @@
         <pre data-lang="toml"><code># Solo el puerto y MemoryStorage
 rdd = { package = "rdd-framework", version = "0.1", features = ["upload"] }
 
-# Con AWS S3, Azure Blob o Google Cloud Storage
+# Con AWS S3, Azure Blob, Google Cloud Storage o Cloudflare R2
 rdd = { package = "rdd-framework", version = "0.1", features = ["upload-aws"] }
 rdd = { package = "rdd-framework", version = "0.1", features = ["upload-azure"] }
-rdd = { package = "rdd-framework", version = "0.1", features = ["upload-gcs"] }</code></pre>
+rdd = { package = "rdd-framework", version = "0.1", features = ["upload-gcs"] }
+rdd = { package = "rdd-framework", version = "0.1", features = ["upload-r2"] }</code></pre>
         <p>Todo se importa desde <code>rdd::upload</code>. No hay SDK de nube, ni
         Tower, ni drivers: cada adaptador firma sus peticiones a mano sobre un
         cliente HTTP con TLS.</p>
@@ -270,6 +272,46 @@ let storage = GcsStorage::from_env()?;</code></pre>
       </section>
 
       <section class="section">
+        <h2>Cloudflare R2</h2>
+        <p>R2 expone una API compatible con S3, así que el adaptador reutiliza la
+        misma firma SigV4 (<code>AWS4-HMAC-SHA256</code>, servicio <code>s3</code>)
+        con <code>x-amz-content-sha256</code> y <code>x-amz-security-token</code>
+        cuando hay token temporal. R2 no tiene regiones, pero SigV4 exige una:
+        <code>us-east-1</code> es el valor por defecto y el que espera Cloudflare.
+        El host sí es propio de cada cuenta,
+        <code>https://{cuenta}.r2.cloudflarestorage.com</code>, y por defecto se
+        usa el estilo path <code>/{bucket}/{key}</code>.</p>
+        <table>
+          <tr><th>Variable</th><th>Por defecto</th></tr>
+          <tr><td><code>R2_BUCKET</code></td><td>obligatoria</td></tr>
+          <tr><td><code>R2_ACCESS_KEY_ID</code></td><td>obligatoria (token de API de R2)</td></tr>
+          <tr><td><code>R2_SECRET_ACCESS_KEY</code></td><td>obligatoria (token de API de R2)</td></tr>
+          <tr><td><code>R2_SESSION_TOKEN</code></td><td>opcional</td></tr>
+          <tr><td><code>R2_ACCOUNT_ID</code></td><td>obligatoria si falta <code>R2_ENDPOINT_URL</code>; compone <code>https://{cuenta}.r2.cloudflarestorage.com</code></td></tr>
+          <tr><td><code>R2_ENDPOINT_URL</code></td><td>derivado de <code>R2_ACCOUNT_ID</code>; gana si se define</td></tr>
+          <tr><td><code>R2_REGION</code></td><td><code>us-east-1</code></td></tr>
+          <tr><td><code>R2_FORCE_PATH_STYLE</code></td><td><code>true</code></td></tr>
+          <tr><td><code>R2_MAX_OBJECT_BYTES</code></td><td><code>67108864</code></td></tr>
+        </table>
+        <pre data-lang="rust"><code>use rdd::upload::{Credentials, ObjectStorage, R2Config, R2Storage};
+
+let storage: std::sync::Arc&lt;dyn ObjectStorage&gt; = std::sync::Arc::new(
+    R2Storage::new(
+        R2Config::new("mi-bucket", Credentials::new(access_key, secret_key))
+            .account_id("mi-cuenta") // https://mi-cuenta.r2.cloudflarestorage.com
+            .force_path_style(true), // /{bucket}/{key}
+    )?,
+);
+
+// O todo desde el entorno:
+let storage = R2Storage::from_env()?;</code></pre>
+        <p>El <em>Access Key ID</em> y el <em>Secret Access Key</em> salen de un
+        token de API de R2, no del par de credenciales de la cuenta de Cloudflare.
+        Como en los demás adaptadores, no hay SDK, ni multiparte, ni reintentos:
+        cada operación es una petición HTTP firmada.</p>
+      </section>
+
+      <section class="section">
         <h2>Precedencia y errores</h2>
         <ul>
           <li>Un valor fijado en el constructor gana sobre su variable; una variable ausente con defecto no secreto usa el defecto.</li>
@@ -288,7 +330,7 @@ let storage = GcsStorage::from_env()?;</code></pre>
         política sale del entorno:</p>
         <table>
           <tr><th>Variable</th><th>Por defecto</th><th>Efecto</th></tr>
-          <tr><td><code>UPLOAD_DRIVER</code></td><td><code>memory</code></td><td><code>memory</code>, <code>aws</code>, <code>azure</code> o <code>gcs</code></td></tr>
+          <tr><td><code>UPLOAD_DRIVER</code></td><td><code>memory</code></td><td><code>memory</code>, <code>aws</code>, <code>azure</code>, <code>gcs</code> o <code>r2</code></td></tr>
           <tr><td><code>UPLOAD_MAX_BYTES</code></td><td><code>8388608</code></td><td>Límite del objeto y del cuerpo de la petición</td></tr>
         </table>
         <pre data-lang="bash"><code>cargo run -p todo-app -- --upload

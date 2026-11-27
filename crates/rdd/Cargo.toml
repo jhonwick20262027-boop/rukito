@@ -91,6 +91,7 @@ upload       = ["dep:rdd-upload"]
 upload-aws   = ["upload", "rdd-upload/aws"]
 upload-azure = ["upload", "rdd-upload/azure"]
 upload-gcs   = ["upload", "rdd-upload/gcp"]
+upload-r2    = ["upload", "rdd-upload/r2"]
 # §10.14, RF-290: captura de errores estilo Sentry y su dashboard `/rdd-catch`.
 # Requiere `axum`, igual que GraphQL, OpenAPI y los estáticos. `catch-redis`
 # añade el store RESP2 y `catch-webhook` los webhooks firmados.

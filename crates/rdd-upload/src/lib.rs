@@ -38,6 +38,8 @@ mod azure;
 mod gcs;
 #[cfg(feature = "aws")]
 mod s3;
+#[cfg(feature = "r2")]
+mod r2;
 
 pub use error::UploadConfigError;
 pub use key::{ObjectKey, ObjectKeyError};
@@ -52,5 +54,7 @@ pub use azure::{AzureBlobConfig, AzureBlobStorage};
 pub use gcs::{GcsConfig, GcsStorage};
 #[cfg(feature = "aws")]
 pub use s3::{S3Config, S3Storage};
+#[cfg(feature = "r2")]
+pub use r2::{R2Config, R2Storage};
 
 pub use rdd_core;

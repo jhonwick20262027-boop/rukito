@@ -54,6 +54,20 @@ gcp = [
     "dep:sha2",
 ]
 
+r2 = [
+    "dep:base64",
+    "dep:chrono",
+    "dep:hex",
+    "dep:hmac",
+    "dep:http",
+    "dep:http-body-util",
+    "dep:hyper",
+    "dep:hyper-rustls",
+    "dep:hyper-util",
+    "dep:rustls",
+    "dep:sha2",
+]
+
 [dependencies]
 rdd-core.workspace = true
 anyhow.workspace = true

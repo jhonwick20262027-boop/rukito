@@ -1,0 +1,113 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/rdd",
+    "crates/rdd-axum",
+    "crates/rdd-bench",
+    "crates/rdd-catch",
+    "crates/rdd-cli",
+    "crates/rdd-core",
+    "crates/rdd-cors",
+    "crates/rdd-db-tests",
+    "crates/rdd-graphql",
+    "crates/rdd-macros",
+    "crates/rdd-mcp",
+    "crates/rdd-openapi",
+    "crates/rdd-platform-tests",
+    "crates/rdd-postgres",
+    "crates/rdd-socket",
+    "crates/rdd-sqlite",
+    "crates/rdd-static",
+    "crates/rdd-upload",
+    # RF-193: el demo de §26 pasa la misma puerta que los crates del framework.
+    "example/todo-app",
+]
+
+[workspace.package]
+version      = "0.1.0"
+edition      = "2024"
+rust-version = "1.94"
+license      = "MIT"
+repository   = "https://github.com/jhonwick20262027-boop/rukito"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# Los IDs de requisito (`RF-080`) aparecen en doc-comments con guiones; no son
+# referencias de API, así que `doc_markdown` solo generaría ruido.
+doc_markdown = "allow"
+
+[workspace.dependencies]
+rdd-core           = { path = "crates/rdd-core",           version = "0.1.0" }
+rdd-catch          = { path = "crates/rdd-catch",          version = "0.1.0" }
+rdd-macros         = { path = "crates/rdd-macros",         version = "0.1.0" }
+rdd                = { path = "crates/rdd",                version = "0.1.0", package = "rdd-framework" }
+rdd-axum           = { path = "crates/rdd-axum",           version = "0.1.0" }
+rdd-platform-tests = { path = "crates/rdd-platform-tests", version = "0.1.0" }
+rdd-db-tests       = { path = "crates/rdd-db-tests",       version = "0.1.0" }
+rdd-postgres       = { path = "crates/rdd-postgres",       version = "0.1.0" }
+rdd-sqlite         = { path = "crates/rdd-sqlite",         version = "0.1.0" }
+rdd-cors           = { path = "crates/rdd-cors",           version = "0.1.0" }
+rdd-logger         = { path = "crates/rdd-logger",         version = "0.1.0" }
+rdd-mcp            = { path = "crates/rdd-mcp",            version = "0.1.0" }
+rdd-graphql        = { path = "crates/rdd-graphql",        version = "0.1.0" }
+rdd-openapi        = { path = "crates/rdd-openapi",        version = "0.1.0" }
+rdd-socket         = { path = "crates/rdd-socket",         version = "0.1.0" }
+rdd-static         = { path = "crates/rdd-static",         version = "0.1.0" }
+rdd-upload         = { path = "crates/rdd-upload",         version = "0.1.0" }
+
+anyhow             = "1.0"
+# Firma de los adaptadores de `rdd-upload` (§10.13). `hmac` 0.12 y `sha2` 0.10
+# son la pareja estable que ya trae el árbol por SQLx.
+base64             = "0.22"
+chrono             = { version = "0.4", default-features = false, features = ["clock", "std"] }
+hex                = "0.4"
+hmac               = "0.12"
+sha2               = "0.10"
+percent-encoding   = "2.3"
+# Solo las usa el demo de §26: ni el núcleo ni rdd-cors las arrastran (RA-011, RA-014).
+argon2             = "0.5"
+axum               = "0.8"
+bytes              = "1.12"
+clap               = { version = "4.6", features = ["derive"] }
+dotenvy            = "0.15"
+futures            = "0.3"
+http               = "1.5"
+http-body-util     = "0.1"
+hyper              = { version = "1.6", features = ["full"] }
+hyper-util         = { version = "0.1", features = ["full"] }
+# Cliente HTTPS de `rdd-upload` (§10.13, V29): rustls con el proveedor `ring`
+# —el que ya usa SQLx— y raíces webpki, sin CMake ni NASM en Windows MSVC.
+hyper-rustls       = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "logging", "webpki-tokio"] }
+rustls             = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# HS256 con secreto: sin PEM no hacen falta `pem` ni `simple_asn1` (§26.3).
+jsonwebtoken       = { version = "9.3", default-features = false }
+matchit            = "0.9"
+# MIME por extensión para `rdd-static`; `mime` y `unicase` ya están en la caché.
+mime_guess         = "2.0"
+# `argon2` habilita `password-hash/rand_core` pero no `rand_core/getrandom`, así
+# que sin esta línea `OsRng` no existe y no se puede generar la sal (§26.3).
+password-hash      = { version = "0.5", features = ["getrandom"] }
+proc-macro-error2  = { version = "2.0", default-features = false, features = ["syn-derror"] }
+proc-macro2        = "1.0"
+quote              = "1.0"
+serde              = { version = "1.0", features = ["derive"] }
+serde_json         = "1.0"
+sqlx               = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "uuid", "chrono", "json"] }
+syn                = { version = "2.0", features = ["full"] }
+tempfile           = "3.27"
+thiserror          = "2.0"
+tokio              = { version = "1.54", features = ["full"] }
+tokio-tungstenite  = "0.29"
+tokio-util         = "0.7"
+toml               = "0.9"
+tower              = { version = "0.5", features = ["util"] }
+tower-http         = { version = "0.7", features = ["limit", "trace", "cors", "compression"] }
+tracing            = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+trybuild           = "1.0"
+uuid               = { version = "1.29", features = ["v4", "serde"] }
+
+[profile.release]
+opt-level = 2

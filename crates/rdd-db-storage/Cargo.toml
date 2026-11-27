@@ -1,0 +1,25 @@
+[package]
+name        = "rdd-db-storage"
+description = "Almacenamiento KV, WAL y MVCC del motor rdd-db (M3)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ridd_core.workspace = true
+rdd-db-core.workspace = true
+fjall.workspace = true
+crc32c.workspace = true
+lz4_flex.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt"] }
+
+[[bench]]
+name = "storage_bench"
+harness = false

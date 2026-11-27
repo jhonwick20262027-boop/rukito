@@ -1,0 +1,11 @@
+[package]
+name        = "rdd-db-live"
+description = "Live queries, diffs y reanudación del motor rdd-db (M7)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true

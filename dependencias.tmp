@@ -1,0 +1,3 @@
+rdd-db-rdd        = { path = \"crates/rdd-db-rdd\",        version = \"0.1.0\" }  
+rdd-db-tests      = { path = \"crates/rdd-db-tests\",      version = \"0.1.0\" }  
+rdd-cloud-functions = { path = \"crates/rdd-cloud-functions\", version = \"0.1.0\" } 

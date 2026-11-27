@@ -1,0 +1,11 @@
+[package]
+name        = "rdd-db-query"
+description = "DSL tipado, IR, planificador y ejecutor de consultas del motor rdd-db (M4)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,24 @@
+[package]
+name        = "rdd-db-core"
+description = "Formato de documento RDoc, tipos base y codec del motor rdd-db."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
+# Baseline del gate M1 (§13.4): el formato debe superar a BSON en lectura y tamaño.
+bson = "2"
+
+[[bench]]
+name = "rdoc"
+harness = false

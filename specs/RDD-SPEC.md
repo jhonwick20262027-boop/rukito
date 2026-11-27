@@ -5727,4 +5727,4 @@ que prueba que el store es SQL y no memoria. Arrancar `--catch` con una base sin
 `0004_catch.sql` falla nombrando la migración. Sin `--catch`, `/rdd-catch` y
 `/catch-demo/fail` no existen. El caso K-07 cubre Redis cuando hay `REDIS_URL` y
 K-11 cubre `SqlCatchStore` sobre `MemoryBackend`.
-\"| Cloudflare R2 | `R2Storage` / `R2Config` | `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT_URL` (`https://{account}.r2.cloudflarestorage.com`), `R2_MAX_OBJECT_BYTES` (`67108864`)|\" 
+\"| Cloudflare R2 | `R2Storage` / `R2Config` | `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT_URL` (`https://{account}.r2.cloudflarestorage.com`), `R2_MAX_OBJECT_BYTES` (`67108864`)|\" \"\" 
